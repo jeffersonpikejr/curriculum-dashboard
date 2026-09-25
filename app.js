@@ -4,7 +4,7 @@
 // Loaded after data.js. All curriculum data is read from globals defined in
 // data.js (T, BOOK_PROGRESS, SYNTOPIC_CLUSTERS, weekKey, etc.).
 //
-// State (sessions, page progress, leverage log, completed deliverables)
+// State (sessions, page progress, schedule overrides, completed deliverables)
 // persists to browser localStorage under STORAGE_KEY.
 // Use the Data button in the action bar to export/import state as JSON.
 // ============================================================================
@@ -71,7 +71,7 @@ const DEFAULT_PERSISTENT = {
   bookCompleted: {},
   deliverablesDone: {},
   sessions: [],
-  leverageLog: [],
+  leverageLog: [],   // legacy: UI removed in v28; kept so older devices and the gist round-trip it
   // P4 #14: append-only audit trail of schedule overrides.
   // Each entry: {ts, bookKey, field: 'startWeek' | 'endWeek', from, to}
   // Written by the edit-book save handler and the reset-overrides handler.
@@ -202,7 +202,7 @@ function hasCustomNoteOverride(bookKey) {
 // P4 #14: append an audit entry when a schedule field changes. Caller is
 // responsible for capturing the "from" value BEFORE writing the override and
 // the "to" value AFTER. Skips no-op transitions so the log only records real
-// edits. Newest-first via unshift to match leverageLog conventions.
+// edits. Newest-first via unshift.
 // P1: optional `source` tag ('autobalance' | 'autobalance-undo') distinguishes
 // automated writes from manual edits in the audit trail. Spread only when
 // truthy so manual entries keep their pre-P1 shape (backward compatible —
@@ -412,13 +412,6 @@ function deleteSession(idx) {
     }
   }
   P.sessions.splice(idx, 1);
-  savePersistent();
-}
-
-function addLeverageEntry(text) {
-  if (!text || !text.trim()) return;
-  const today = localDayKey(new Date());
-  P.leverageLog.unshift({ date: today, text: text.trim() });
   savePersistent();
 }
 
@@ -864,7 +857,6 @@ function render() {
         <div class="action-bar" style="margin-top:12px;margin-bottom:0;">
           <span class="action-bar-label">Quick Actions</span>
           <button class="btn btn-primary" data-modal="log-session">+ Log Session</button>
-          <button class="btn" data-modal="leverage"><span class="desktop-only">+ Leverage Note</span><span class="mobile-only">+ Note</span></button>
           <button class="btn" data-modal="autobalance" title="Fit end dates to your measured weekly capacity">⚖ <span class="desktop-only">Rebalance</span></button>
           <span style="flex:1;"></span>
           <button class="btn btn-ghost btn-small" data-modal="sync">Sync</button>
@@ -2294,22 +2286,6 @@ function renderLog() {
       `;
     }).join('')}
 
-    <div class="sec-title" style="margin-top:24px;">Leverage Log</div>
-    <div class="action-bar">
-      <span class="action-bar-label">Daily Insights</span>
-      <button class="btn btn-primary btn-small" data-modal="leverage">+ New Entry</button>
-    </div>
-    ${P.leverageLog.length === 0 ? `
-      <div style="padding:30px;text-align:center;color:var(--text-muted);font-size:13px;border:1px dashed var(--border);border-radius:6px;">
-        No leverage notes yet. Capture one transferable principle per day.
-      </div>
-    ` : P.leverageLog.map((l, idx) => `
-      <div class="leverage-entry">
-        <div class="leverage-date">${l.date}</div>
-        <div class="leverage-text">${escapeHtml(l.text)}</div>
-      </div>
-    `).join('')}
-
     <div class="sec-title" style="margin-top:24px;">Schedule Changes</div>
     <div class="action-bar">
       <span class="action-bar-label">Override Audit Trail</span>
@@ -2400,19 +2376,6 @@ function renderModal() {
       <button class="btn" onclick="closeModal()">Cancel</button>
       <button class="btn btn-primary" id="save-session">Save Session</button>
     `;
-  } else if (type === 'leverage') {
-    title = 'Leverage Log Entry';
-    body = `
-      <div class="form-group">
-        <label class="form-label">Today's Insight</label>
-        <textarea class="form-textarea" id="leverage-text" placeholder="One transferable principle from today's work..." autofocus></textarea>
-        <div class="form-help">What's the principle? How does it generalize?</div>
-      </div>
-    `;
-    footer = `
-      <button class="btn" onclick="closeModal()">Cancel</button>
-      <button class="btn btn-primary" id="save-leverage">Save Entry</button>
-    `;
   } else if (type === 'edit-book') {
     const k = modalState.context && modalState.context.book;
     const book = k && BOOK_PROGRESS[k];
@@ -2489,10 +2452,10 @@ function renderModal() {
       <div class="form-group" style="margin-top:20px;padding-top:14px;border-top:1px solid var(--border);">
         <label class="form-label" style="color:var(--accent-bad);">Danger Zone</label>
         <button class="btn btn-danger" id="data-reset" style="width:100%;">Reset All Progress</button>
-        <div class="form-help">Erases all sessions, page progress, leverage entries, and completion marks. Cannot be undone.</div>
+        <div class="form-help">Erases all sessions, page progress, schedule changes, and completion marks. Cannot be undone.</div>
       </div>
       <div style="font-size:10px;color:var(--text-muted);font-family:'DM Mono',monospace;margin-top:14px;padding:10px;background:var(--bg-card);border-radius:4px;">
-        Sessions: ${P.sessions.length} · Pages logged: ${P.sessions.reduce((s,x)=>s+(x.pagesRead||0),0)} · Books complete: ${Object.keys(P.bookCompleted).length} · Leverage notes: ${P.leverageLog.length}
+        Sessions: ${P.sessions.length} · Pages logged: ${P.sessions.reduce((s,x)=>s+(x.pagesRead||0),0)} · Books complete: ${Object.keys(P.bookCompleted).length}
       </div>
     `;
     footer = `<button class="btn" onclick="closeModal()">Close</button>`;
@@ -2883,21 +2846,6 @@ function bind() {
           const dateLabel = (sessionDate && sessionDate !== todayIso()) ? ` (${sessionDate})` : '';
           toast(pages ? `+${pages} pages logged${dateLabel}` : `Session logged${dateLabel}`);
         } catch (e) { console.error('save session error:', e); toast('Save failed', true); }
-      });
-    }
-
-    const saveLeverage = document.getElementById('save-leverage');
-    if (saveLeverage) {
-      saveLeverage.addEventListener('click', () => {
-        try {
-          const textEl = document.getElementById('leverage-text');
-          if (!textEl) return;
-          const text = textEl.value;
-          if (!text.trim()) { toast('Empty entry', true); return; }
-          addLeverageEntry(text);
-          closeModal();
-          toast('Leverage note saved');
-        } catch (e) { console.error('save leverage error:', e); toast('Save failed', true); }
       });
     }
 

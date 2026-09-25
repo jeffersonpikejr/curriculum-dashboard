@@ -638,17 +638,6 @@ input[type="range"] { width: 80px; accent-color: var(--text-muted); height: 3px;
 }
 .deliverable-check.done { color: var(--text-dim); text-decoration: line-through; }
 
-/* Leverage log */
-.leverage-entry {
-  padding: 10px 12px; background: var(--bg-card); border-radius: 5px;
-  border-left: 3px solid var(--accent-good); margin-bottom: 6px;
-}
-.leverage-date {
-  font-size: 9px; font-family: 'DM Mono', monospace; color: var(--text-muted);
-  margin-bottom: 3px;
-}
-.leverage-text { font-size: 12px; line-height: 1.5; }
-
 /* Toast */
 .toast {
   position: fixed; bottom: 20px; left: 50%; transform: translateX(-50%);

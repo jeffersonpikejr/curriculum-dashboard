@@ -51,6 +51,20 @@ test('removed: reading timer (and the Log Session form no longer reads it)', () 
   assert.deepEqual(errors, []);
 });
 
+test('removed: in-app Leverage Log UI (the state key stays for compatibility)', () => {
+  assertRemoved('leverage', {
+    identifiers: ['addLeverageEntry', 'saveLeverage'],
+    strings: ["type === 'leverage'", 'data-modal="leverage"', 'save-leverage', 'Leverage notes:'],
+    css: ['.leverage-entry', '.leverage-date', '.leverage-text'],
+  });
+  // Entries written by v27 must survive a load/save round trip untouched.
+  const entries = [{ date: '2026-06-01', text: 'a principle' }];
+  const { run } = load({ state: { ...lapsedReader(), leverageLog: entries } });
+  run('savePersistent()');
+  assert.deepEqual(JSON.parse(run('localStorage.getItem(STORAGE_KEY)')).leverageLog, entries);
+  assert.deepEqual(JSON.parse(run('JSON.stringify(statePayload())')).leverageLog, entries, 'still synced to the gist');
+});
+
 // A gist response carrying a drafts.json that tries to inject a book and a topic.
 function gistWith(stateObj) {
   return {

@@ -1616,7 +1616,11 @@ function renderBookProgress(bookKey, book) {
 
   const totalWeeks = Math.max(1, endIdx - startIdx + 1);
   const weeksElapsed = curIdx - startIdx + 1;
-  const expectedPage = Math.round((weeksElapsed / totalWeeks) * totalPages);
+  // Pages due by the START of this week, not its end: you have the whole
+  // week to read this week's chunk. Measuring against the end of the week
+  // flipped a just-started book to "PG BEHIND" on its first logged page
+  // (CUR-019; the full fix, anchoring to the page at promotion, is P1-5).
+  const expectedPage = Math.round((Math.max(0, weeksElapsed - 1) / totalWeeks) * totalPages);
   const hasStarted = weeksElapsed >= 1;
   // P3 #11: explicit "past target" state. Without this, weeksRemaining
   // floors to 1 forever and the pace label keeps showing "N PG BEHIND"

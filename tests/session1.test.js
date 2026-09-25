@@ -106,6 +106,33 @@ test('after a lapse, Rebalance prefills DEFAULT_CAPACITY (40), not 120, and says
   assert.ok(html.includes('Default 40 pp/wk'));
 });
 
+// The pace pill of one book, as rendered on its card.
+const pill = (h, k) => (/rp-pace [^"]*">([^<]*)</.exec(h.run(`renderBookProgress(${JSON.stringify(k)}, BOOK_PROGRESS[${JSON.stringify(k)}])`)) || [])[1];
+
+test('pace pill: a just-started book is not BEHIND after its first pages, and on plan next week reads ON TRACK', () => {
+  const a = load({ now: '2026-09-23T12:00:00', state: { bookShelved: { 'make-it-stick': true } } });
+  a.run("startReading('make-it-stick')");
+  assert.equal(pill(a, 'make-it-stick'), 'STARTING');
+  a.run("logSession('make-it-stick', 10, 0, '', '2026-09-23')");
+  assert.equal(pill(a, 'make-it-stick'), 'ON TRACK', 'was "10 PG BEHIND" before the fix');
+  const b = load({ now: '2026-10-02T12:00:00', state: a.storage.curriculum_v4_state });
+  b.run("logSession('make-it-stick', 10, 0, '', '2026-10-01')");
+  assert.equal(pill(b, 'make-it-stick'), 'ON TRACK', 'exactly on plan one week in');
+});
+
+test('the full right-size: Shelve all, then Start reading two books, leaves a calm, stable plan', () => {
+  const h = load({ now: '2026-09-23T12:00:00', state: lapsedReader() });
+  h.run('shelveBooks(getShelfLists().inPlan, { clearLastRun: true })');
+  h.run("startReading('make-it-stick'); startReading('friedman')");
+  assert.deepEqual(h.json('getActiveBookEntries().map(e => e[0]).sort()'), ['friedman', 'make-it-stick']);
+  assert.ok(h.run('getWeeklyDemand().total') <= 40, 'fits the default capacity');
+  const html = h.run('renderThisWeek()');
+  assert.ok(!html.includes('rebalance-banner'), 'no behind banner');
+  assert.ok(!html.includes('OVERDUE') && !html.includes('PG BEHIND'), 'no alarm pills');
+  const plan = h.json("computeRebalancePlan({ capacity: DEFAULT_CAPACITY, capacitySource: 'default', locks: new Set() })");
+  assert.equal(plan.changes.length, 0, 'a later Rebalance at the default leaves the right-size alone');
+});
+
 // A gist response carrying a drafts.json that tries to inject a book and a topic.
 function gistWith(stateObj) {
   return {

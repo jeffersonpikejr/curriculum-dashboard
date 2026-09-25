@@ -44,6 +44,15 @@ test('no BEHIND pill on the day a rebalance is applied', todo('P1-5 / CUR-019: a
   assert.ok(!run('renderThisWeek()').includes('PG BEHIND'));
 });
 
+test('a book started with prior progress reads ON TRACK, not AHEAD, when exactly on plan', todo('P1-5 / CUR-019: store the page at promotion and measure from it'), () => {
+  const a = load({ now: '2026-09-23T12:00:00', state: { bookProgress: { 'make-it-stick': 66 }, bookShelved: { 'make-it-stick': true } } });
+  a.run("startReading('make-it-stick')");
+  const b = load({ now: '2026-10-02T12:00:00', state: a.storage.curriculum_v4_state });
+  b.run("logSession('make-it-stick', 20, 0, '', '2026-10-01')"); // exactly one lane's worth
+  const label = (/rp-pace [^"]*">([^<]*)</.exec(b.run("renderBookProgress('make-it-stick', BOOK_PROGRESS['make-it-stick'])")) || [])[1];
+  assert.equal(label, 'ON TRACK');
+});
+
 test('a device with no conflict baseline never PATCHes the gist blind', todo('P1-6 / CUR-003'), async () => {
   const h = load({ state: { ...lapsedReader(), sync: { token: 't', gistId: 'g', lastKnownUpdatedAt: null } } });
   const calls = [];

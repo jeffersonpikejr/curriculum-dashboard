@@ -1,5 +1,9 @@
-# Claude commit-watcher artifacts — local sentinel + log, not for version control.
+.DS_Store
+node_modules/
+
+# In-app exports (Data, Export) hold personal state. Never commit them.
+curriculum-state-*.json
+
+# Artifacts of the retired Windows commit watcher (removed in v28).
 .claude-commit-request
 .claude-watcher.log
-
-# Keep the scripts themselves tracked so the setup is reproducible across machines.

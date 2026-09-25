@@ -12,11 +12,10 @@
 'use strict';
 
 // ── VERSION ──
-// Auto-bumped by commit.ps1 on every commit. Visible as a small footer badge,
-// so you can hard-refresh after a commit and confirm the new code deployed
-// (if the version doesn't change, the commit didn't fire or your browser
-// served a cached file). DO NOT EDIT MANUALLY — commit.ps1 regex-replaces this
-// line; manual edits will be overwritten on the next commit.
+// Bump by hand in each ship commit (see README · Deploy). Shown as a small
+// footer badge, so after a deploy you can hard-refresh and confirm the new
+// code is live. If the version doesn't change, the deploy didn't land or the
+// browser served a cached file.
 const APP_VERSION = 'v27 | 2026-07-04 focus-rebalance';
 
 // ── STATE & PERSISTENCE ──
@@ -1161,7 +1160,7 @@ function render() {
       </div>
       <div id="content"></div>
       ${modalState ? renderModal() : ''}
-      <div class="app-version-footer" title="Auto-stamped by commit.ps1. Hard-refresh after a commit to confirm deploy.">${escapeHtml(APP_VERSION)}</div>
+      <div class="app-version-footer" title="Bumped in each ship commit. Hard-refresh after a deploy to confirm it is live.">${escapeHtml(APP_VERSION)}</div>
     `;
 
     const content = document.getElementById("content");

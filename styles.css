@@ -61,7 +61,6 @@ body.mobile-active .app {
 body.mobile-active .header { padding: 14px 0 12px; }
 body.mobile-active .header h1 { font-size: 18px; line-height: 1.3; }
 body.mobile-active .today-badge { display: inline-block; margin: 6px 0 0; }
-body.mobile-active .header .sub { font-size: 10px; line-height: 1.4; }
 body.mobile-active .sync-badge { padding: 7px 11px; min-height: 34px; }
 
 /* Action bar — 2-col, hide redundant label & spacer */
@@ -187,7 +186,6 @@ body.mobile-active .toast { animation: toastInMobile 0.3s ease-out; }
 
 .header { padding: 20px 0 14px; border-bottom: 1px solid var(--border); }
 .header h1 { font-size: 22px; font-weight: 600; letter-spacing: -0.02em; }
-.header .sub { font-size: 11px; color: var(--text-muted); font-family: 'DM Mono', monospace; margin-top: 3px; }
 .today-badge {
   display: inline-block; padding: 2px 8px; border-radius: 3px;
   background: var(--accent-good)20; color: var(--accent-good);
@@ -703,13 +701,6 @@ body.mobile-active .stale-week-banner { flex-wrap: wrap; font-size: 10px; paddin
 .ab-undo-row strong { color: var(--text-primary); }
 .ab-undo-row .btn { flex: none; }
 
-/* P2 #2.2: chronic-slip badge in the autobalance diff rows */
-.ab-slip {
-  font-family: 'DM Mono', monospace; font-size: 9px;
-  color: var(--accent-warn);
-  background: rgba(251, 191, 36, 0.10);
-  padding: 1px 5px; border-radius: 3px; white-space: nowrap;
-}
 /* P2 #2.3: deferred (paused) badge in focus-mode diff rows */
 .ab-defer {
   font-family: 'DM Mono', monospace; font-size: 9px;

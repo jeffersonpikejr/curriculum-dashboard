@@ -65,6 +65,18 @@ test('removed: in-app Leverage Log UI (the state key stays for compatibility)', 
   assert.deepEqual(JSON.parse(run('JSON.stringify(statePayload())')).leverageLog, entries, 'still synced to the gist');
 });
 
+test('removed: slip badge and the Obsidian + Anki tagline', () => {
+  assertRemoved('slip badge + tagline', {
+    identifiers: ['getBookSlipStats', 'slipBadge'],
+    strings: ['↗ slipped', 'End pushed', 'Obsidian + Anki', 'Obsidian vault integration'],
+    css: ['.ab-slip', '.header .sub'],
+  });
+  // The rebalance and edit-book modals still render without them.
+  const { run, errors } = load({ state: lapsedReader() });
+  run(`openModal('autobalance', {}); renderModal(); closeModal(); openModal('edit-book', {book:'memory-craft'}); renderModal()`);
+  assert.deepEqual(errors, []);
+});
+
 // A gist response carrying a drafts.json that tries to inject a book and a topic.
 function gistWith(stateObj) {
   return {

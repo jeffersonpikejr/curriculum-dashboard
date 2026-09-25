@@ -465,34 +465,6 @@ function getMeasuredCapacity() {
   return { value, weeksUsed: qualifying.length, low: value < 25 };
 }
 
-// P2 #2.2: chronic-slip stats — how far a book's END has drifted PAST its
-// data.js default, and how often it's been pushed. The signal the P4 #14 audit
-// trail was built to surface: a book you keep deferring.
-//
-// `totalWeeks` is the NET current drift (live end − default end), not a sum of
-// historical pushes — so a push that was later undone or pulled back nets out
-// and the book stops reporting slip once it's at/before its default (this is
-// what keeps undo (2.1) from inflating the badge). `pushes` counts outward
-// endWeek moves excluding 'autobalance-undo' entries, gated on the book still
-// being net-behind. Returns null when the live end is at or before default.
-function getBookSlipStats(bookKey) {
-  const book = BOOK_PROGRESS[bookKey];
-  if (!book) return null;
-  const liveEnd = weekIdx(getEndWeek(bookKey));
-  const defEnd  = weekIdx(book.endWeek);
-  if (liveEnd === null || defEnd === null) return null;
-  const totalWeeks = liveEnd - defEnd;
-  if (totalWeeks <= 0) return null; // at/before default — not currently slipping
-  let pushes = 0, lastTs = null;
-  (P.scheduleLog || []).forEach(e => {
-    if (!e || e.bookKey !== bookKey || e.field !== 'endWeek' || e.source === 'autobalance-undo') return;
-    const from = weekIdx(e.from), to = weekIdx(e.to);
-    if (from === null || to === null) return;
-    if (to - from > 0) { pushes++; if (lastTs === null || e.ts > lastTs) lastTs = e.ts; }
-  });
-  return { pushes: Math.max(1, pushes), totalWeeks, lastTs };
-}
-
 function getStreakDays() {
   if (P.sessions.length === 0) return 0;
   const dayKeys = new Set(P.sessions.map(s => localDayKey(s.ts)));
@@ -850,7 +822,6 @@ function render() {
               <button class="dn-btn dn-picker" id="dn-picker" title="Pick a date" aria-label="Open calendar">⋯</button>
               <input type="date" id="dn-date-input" value="${getViewingIso()}" aria-hidden="true" tabindex="-1">
             </div>
-            <div class="sub desktop-only">Obsidian + Anki + morning block · 10 topics · syntopic clusters where applicable</div>
           </div>
           <button id="sync-badge" class="sync-badge ${syncBadgeClass()}" data-modal="sync" title="Click to manage GitHub sync">${syncBadgeText()}</button>
         </div>
@@ -2301,7 +2272,7 @@ function renderLog() {
       const title = book ? book.title : (e.bookKey || '?');
       const fieldLabel = e.field === 'startWeek' ? 'Start' : (e.field === 'endWeek' ? 'End' : e.field);
       // P1 #1.6: provenance chip — automated writes are visually distinct
-      // from manual edits, so the audit trail keeps its chronic-slip signal.
+      // from manual edits.
       const sourceChip = e.source === 'autobalance' ? '<span class="auto-chip">⚖ auto</span>'
         : e.source === 'autobalance-undo' ? '<span class="auto-chip">⚖ undo</span>' : '';
       return `
@@ -2426,7 +2397,6 @@ function renderModal() {
             <div>Start default: ${escapeHtml(book.startWeek)}${startOverridden ? ` → <span style="color:var(--accent-warn);">${escapeHtml(startWeek)}</span>` : ''}</div>
             <div>End default: ${escapeHtml(book.endWeek)}${endOverridden ? ` → <span style="color:var(--accent-warn);">${escapeHtml(endWeek)}</span>` : ''}</div>
             ${noteOverridden ? `<div>Note default: ${escapeHtml(defaultNote || '(none)')} → <span style="color:var(--accent-warn);">${escapeHtml(liveNote || '(empty)')}</span></div>` : ''}
-            ${(() => { const s = getBookSlipStats(k); return s ? `<div style="margin-top:4px;color:var(--accent-warn);" title="From the Schedule Changes audit log">↗ End pushed ${s.pushes}× before · ${s.totalWeeks} wk total slip</div>` : ''; })()}
           </div>
           ${anyOverride ? `<button type="button" class="btn btn-small btn-ghost" id="edit-reset" data-book="${k}" title="Clear start, end, and note overrides">↺ Reset to default</button>` : ''}
         </div>
@@ -2442,7 +2412,7 @@ function renderModal() {
       <div class="form-group">
         <label class="form-label">Export</label>
         <button class="btn" id="data-export" style="width:100%;">Download State as JSON</button>
-        <div class="form-help">Save for Obsidian vault integration or backup</div>
+        <div class="form-help">Save a backup of your progress</div>
       </div>
       <div class="form-group">
         <label class="form-label">Import</label>
@@ -2534,12 +2504,6 @@ function renderModal() {
 
     const diffRows = plan.changes.map(ch => {
       const dotColor = `var(--t${+ch.topic || 2})`;
-      // P2 #2.2: flag books that already have a history of being pushed out —
-      // "this one chronically slips" is exactly what the audit log is for.
-      const slip = getBookSlipStats(ch.bookKey);
-      const slipBadge = slip
-        ? ` <span class="ab-slip" title="Its end is currently ${slip.totalWeeks} week${slip.totalWeeks === 1 ? '' : 's'} past the data.js default, across ${slip.pushes} push${slip.pushes === 1 ? '' : 'es'} (from the Schedule Changes log)">↗ slipped ${slip.pushes}× · ${slip.totalWeeks}w</span>`
-        : '';
       // P2 #2.3 focus: a book may have its START slid (deferred) and/or its end
       // moved. Show each line only when that field actually changed, so a
       // deferred-only row doesn't render a redundant "ends X → X".
@@ -2554,7 +2518,7 @@ function renderModal() {
             <input type="checkbox" data-ab-lock="${escapeHtml(ch.bookKey)}">🔒
           </label>
           <div class="ab-diff-main">
-            <div class="ab-diff-title"><span class="dot" style="background:${dotColor};"></span>${escapeHtml(ch.title)} <span class="ab-tier">${TIER[ch.tier] || ''}</span>${deferBadge}${slipBadge}</div>
+            <div class="ab-diff-title"><span class="dot" style="background:${dotColor};"></span>${escapeHtml(ch.title)} <span class="ab-tier">${TIER[ch.tier] || ''}</span>${deferBadge}</div>
             ${startLine}
             <div class="ab-diff-meta">${ch.remaining} pp left · ${endLine}~${ch.newRate} pp/wk while active</div>
           </div>

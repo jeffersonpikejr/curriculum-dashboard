@@ -267,3 +267,87 @@ test('the audit log labels shelf moves and escapes gist-controlled fields', () =
   assert.ok(!html.includes('<img src=x') && !html.includes('<img src=y'), 'raw markup must be escaped');
   assert.deepEqual(h.errors, []);
 });
+
+// ── UI (rendered HTML) ──
+
+test('This Week shows the Now & Shelf panel with counts, one move per row, and previews', () => {
+  const h = load({ now: NOW, state: { ...lapsedReader(), bookShelved: { mearsheimer: true, 'food-lab': true } } });
+  const { inPlan, shelved } = h.json('getShelfLists()');
+  const html = h.run('renderThisWeek()');
+  assert.ok(html.includes(`Now ${inPlan.length} · Shelf ${shelved.length}`));
+  assert.equal((html.match(/data-shelve="/g) || []).length >= inPlan.length, true, 'a Shelve button per in-plan row');
+  assert.ok(html.includes('data-start-reading="mearsheimer"') && html.includes('would end'), 'shelved rows preview their landing');
+  assert.ok(html.includes('data-shelve-all'), 'Shelve all offered');
+  assert.ok(html.includes('caps deep reads at 2'), 'soft warning above 2 books in the plan');
+});
+
+test('the panel auto-opens while the plan is over-full or empty, and stays shut once right-sized', () => {
+  const h = load({ now: NOW, state: lapsedReader() });
+  assert.ok(/id="shelf-details"[^>]*\sopen>/.test(h.run('renderThisWeek()')), 'open: 10 books in the plan');
+  h.run('shelveBooks(getShelfLists().inPlan, { clearLastRun: true })');
+  assert.ok(/id="shelf-details"[^>]*\sopen>/.test(h.run('renderThisWeek()')), 'open: nothing in play');
+  h.run("startReading('make-it-stick'); startReading('friedman')");
+  assert.ok(!/id="shelf-details"[^>]*\sopen>/.test(h.run('renderThisWeek()')), 'shut: 2 books in play');
+  h.run('S.shelfOpen = true');
+  assert.ok(/id="shelf-details"[^>]*\sopen>/.test(h.run('renderThisWeek()')), 'the user choice wins over auto');
+});
+
+test('the behind banner offers Right-size while the plan is over-full, and disappears after it', () => {
+  const h = load({ now: NOW, state: lapsedReader() });
+  const before = h.run('renderThisWeek()');
+  assert.ok(before.includes('rebalance-banner') && before.includes('data-shelf-open>📚 Right-size'));
+  h.run("shelveBooks(getShelfLists().inPlan, { clearLastRun: true }); startReading('make-it-stick'); startReading('friedman')");
+  assert.ok(!h.run('renderThisWeek()').includes('rebalance-banner'));
+});
+
+test('with nothing in play, This Week prompts for the next book and names what is coming up', () => {
+  const h = load({ now: NOW, state: lapsedReader() });
+  h.run('shelveBooks(getShelfLists().inPlan)');
+  const empty = h.run('renderThisWeek()');
+  assert.ok(empty.includes('Nothing in play this week') && empty.includes('Pick your next book'));
+  // Back in the plan but starting later (5-W3): still nothing active, so the
+  // prompt names it as next up.
+  h.run("delete P.bookShelved['raps-guidance']");
+  assert.equal(h.run('getActiveBookEntries().length'), 0);
+  const title = h.run("BOOK_PROGRESS['raps-guidance'].title");
+  assert.ok(h.run('renderThisWeek()').includes(`Next up: <strong>${title}</strong> starts Oct 2026 W3`));
+});
+
+test('clusters for a topic whose unfinished books are all shelved leave This Week', () => {
+  const h = load({ now: NOW, state: lapsedReader() });
+  const before = h.run('getActiveClusters().length');
+  assert.ok(before > 0, 'the fixture date has active clusters');
+  h.run('shelveBooks(Object.keys(BOOK_PROGRESS).filter(k => BOOK_PROGRESS[k].topic === 2))');
+  assert.ok(h.run('getActiveClusters().length') < before);
+  const none = load({ now: NOW, state: lapsedReader() });
+  assert.equal(none.run('getActiveClusters().length'), before, 'an empty shelf changes nothing');
+});
+
+test('a shelved card reads ON SHELF, has no weekly target, and offers Start reading instead of Shelve', () => {
+  const h = load({ now: NOW, state: { ...lapsedReader(), bookShelved: { 'bogdan-villiger': true } } });
+  const card = h.run("renderBookProgress('bogdan-villiger', BOOK_PROGRESS['bogdan-villiger'])");
+  assert.ok(card.includes('ON SHELF') && card.includes('no deadline'));
+  assert.ok(!card.includes('rp-bar-target') && !card.includes('OVERDUE'));
+  assert.ok(card.includes('data-start-reading="bogdan-villiger"') && !card.includes('data-shelve="bogdan-villiger"'));
+  const active = h.run("renderBookProgress('make-it-stick', BOOK_PROGRESS['make-it-stick'])");
+  assert.ok(active.includes('data-shelve="make-it-stick"'), 'in-plan cards can be shelved');
+});
+
+test('the Rebalance modal notes the shelf; Log Session keeps shelved books, labelled', () => {
+  const h = load({ now: NOW, state: { ...lapsedReader(), bookShelved: { mearsheimer: true } } });
+  assert.ok(h.run("openModal('autobalance', {}); renderModal()").includes('Shelved (1): not scheduled'));
+  h.run('closeModal()');
+  assert.ok(h.run("openModal('log-session', {}); renderModal()").includes('· shelved</option>'));
+});
+
+for (const [name, shelf] of [['none', []], ['some', ['mearsheimer', 'food-lab', 'bogdan-villiger']], ['all', null]]) {
+  test(`render smoke with ${name} shelved: every tab, zoom and modal, zero console.error`, () => {
+    const h = load({ now: NOW, state: lapsedReader() });
+    if (shelf === null) h.run('shelveBooks(getShelfLists().inPlan)'); else h.run(`shelveBooks(${JSON.stringify(shelf)})`);
+    const tabs = ['this-week', 'timeline', 'log', ...h.run('T.map(t => "t" + t.id)')];
+    for (const t of tabs) h.run(`S.tab=${JSON.stringify(t)}; render();`);
+    for (const z of ['monthly', 'weekly']) for (let d = 1; d <= 5; d++) h.run(`S.tab='timeline'; S.zoom='${z}'; S.detail=${d}; render();`);
+    for (const m of ['log-session', 'edit-book', 'data', 'sync', 'autobalance']) h.run(`openModal(${JSON.stringify(m)}, {book:'mearsheimer'}); renderModal(); closeModal();`);
+    assert.deepEqual(h.errors, []);
+  });
+}

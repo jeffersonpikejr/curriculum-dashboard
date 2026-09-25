@@ -19,7 +19,7 @@
 const APP_VERSION = 'v27 | 2026-07-04 focus-rebalance';
 
 // ── STATE & PERSISTENCE ──
-let S = { tab:"this-week", zoom:"monthly", tier:"all", detail:3, viewDate: null /* 'YYYY-MM-DD' or null = today */, bookOverlay: true, topicFilter: null /* null = all topics; otherwise Set<number> */, topicFilterOpen: false };
+let S = { tab:"this-week", zoom:"monthly", tier:"all", detail:3, viewDate: null /* 'YYYY-MM-DD' or null = today */, bookOverlay: true, topicFilter: null /* null = all topics; otherwise Set<number> */, topicFilterOpen: false, shelfOpen: null /* null = auto */ };
 
 // ── VIEWING DATE (header nav + backdated log default) ──
 // Local-time "YYYY-MM-DD" key. Use this everywhere we bucket sessions or
@@ -1366,6 +1366,12 @@ function renderThisWeek() {
   const behind = overdueCount > 0 || (abCap != null && weeklyTarget > abCap * 1.25) || weeklyTarget >= 180;
   const snoozed = abConf.dismissedUntilIdx !== null && curIdxNow < abConf.dismissedUntilIdx;
   const showRebalanceBanner = behind && !snoozed && activeBooks.length > 0;
+  // v28 Now & Shelf: with more than 2 books in the plan, the fix is scope,
+  // not dates, so the banner's main action becomes Right-size.
+  const shelf = getShelfLists();
+  const nextUp = shelf.inPlan
+    .filter(k => (weekIdx(getStartWeek(k)) || 0) > curIdxNow)
+    .sort((a, b) => weekIdx(getStartWeek(a)) - weekIdx(getStartWeek(b)))[0];
 
   // Suggestion — uses the SAME per-week target metric as the book progress card
   // for consistency. Books with no remaining-page deficit show "on pace" rather
@@ -1435,11 +1441,15 @@ function renderThisWeek() {
           <strong>Plan asks ${weeklyTarget} pp/wk</strong>${abCap != null ? ` · your measured pace is ~${abCap} pp/wk` : ' · no recent reading pace'}${overdueCount ? ` · ${overdueCount} overdue` : ''}
         </div>
         <div class="rebalance-banner-actions">
-          <button class="btn btn-small btn-primary" data-modal="autobalance">⚖ Rebalance</button>
+          ${shelf.inPlan.length > 2
+            ? '<button class="btn btn-small btn-primary" data-shelf-open>📚 Right-size</button>'
+            : '<button class="btn btn-small btn-primary" data-modal="autobalance">⚖ Rebalance</button>'}
           <button class="btn btn-small btn-ghost" id="ab-snooze" title="Hide until next curriculum week">Snooze</button>
         </div>
       </div>
     ` : ''}
+
+    ${renderShelfPanel(activeBooks.length)}
 
     <div class="stats-strip">
       <div class="stat-card">
@@ -1460,7 +1470,7 @@ function renderThisWeek() {
       <div class="stat-card">
         <div class="stat-label">Books Active</div>
         <div class="stat-value">${activeBooks.length}</div>
-        <div class="stat-sub"><span class="desktop-only">${Object.keys(P.bookCompleted).length} completed · ${upcomingBooks.length} upcoming</span><span class="mobile-only">${Object.keys(P.bookCompleted).length}✓ · ${upcomingBooks.length}↗</span></div>
+        <div class="stat-sub"><span class="desktop-only">${Object.keys(P.bookCompleted).length} completed · ${upcomingBooks.length} upcoming${shelf.shelved.length ? ` · ${shelf.shelved.length} shelved` : ''}</span><span class="mobile-only">${Object.keys(P.bookCompleted).length}✓ · ${upcomingBooks.length}↗</span></div>
       </div>
     </div>
 
@@ -1473,7 +1483,7 @@ function renderThisWeek() {
     </div>
 
     <div class="sec-title"><span class="desktop-only">Active Reading — This Week's Pace</span><span class="mobile-only">Active Reading</span></div>
-    ${activeBooks.length === 0 ? `<div style="padding:20px;text-align:center;color:var(--text-muted);font-size:12px;border:1px dashed var(--border);border-radius:6px;">No active books this week. ${upcomingBooks.length ? 'See upcoming books below.' : ''}</div>` : activeBooks.map(([k,b]) => renderBookProgress(k, b)).join('')}
+    ${activeBooks.length === 0 ? `<div style="padding:20px;text-align:center;color:var(--text-muted);font-size:12px;border:1px dashed var(--border);border-radius:6px;">Nothing in play this week.${nextUp ? ` Next up: <strong>${escapeHtml(BOOK_PROGRESS[nextUp].title)}</strong> starts ${weekLabel(getStartWeek(nextUp))}.` : ''} <button class="btn btn-small btn-primary" data-shelf-open style="margin-left:6px;">Pick your next book</button></div>` : activeBooks.map(([k,b]) => renderBookProgress(k, b)).join('')}
 
     ${upcomingBooks.length > 0 ? `
       <div class="sec-title"><span class="desktop-only">Upcoming — Starts in Next 4 Weeks</span><span class="mobile-only">Upcoming (4 wks)</span></div>
@@ -1483,6 +1493,62 @@ function renderThisWeek() {
     <div class="sec-title"><span class="desktop-only">Syntopic Reading Clusters — Active</span><span class="mobile-only">Active Clusters</span></div>
     ${getActiveClusters().map(({c, color}) => renderCluster(c, color)).join('')}
   `;
+}
+
+// v28 Now & Shelf panel on This Week: every unfinished book, one move each.
+// In-plan books can be shelved; shelved books show where they would land and
+// can be started. Open state: S.shelfOpen null = auto (open when more than 2
+// books are in the plan or none is active); otherwise the user's last toggle.
+function renderShelfPanel(activeCount) {
+  const { inPlan, shelved } = getShelfLists();
+  if (inPlan.length + shelved.length === 0) return '';
+  const cIdx = CURRENT_MONTH_IDX * 4 + CURRENT_WEEK_OF_MONTH;
+  const auto = inPlan.length > 2 || activeCount === 0;
+  const open = S.shelfOpen === null ? auto : S.shelfOpen;
+  const left = k => Math.max(0, (BOOK_PROGRESS[k].totalPages || 0) - getCurrentPage(k));
+  const row = (k, meta, button) => `
+    <div class="shelf-row">
+      <span class="shelf-dot" style="background:var(--t${+BOOK_PROGRESS[k].topic || 2});"></span>
+      <div class="shelf-row-main">
+        <div class="shelf-row-title">${escapeHtml(BOOK_PROGRESS[k].title)}</div>
+        <div class="shelf-row-meta">${meta}</div>
+      </div>
+      ${button}
+    </div>`;
+  const planRows = inPlan.map(k => {
+    const s = weekIdx(getStartWeek(k));
+    const when = s !== null && s > cIdx ? `starts ${weekLabel(getStartWeek(k))}` : `ends ${weekLabel(getEndWeek(k))}`;
+    return row(k, `${left(k)} pp left · ${when}`,
+      `<button class="btn btn-small btn-ghost shelf-btn" data-shelve="${escapeHtml(k)}">Shelve</button>`);
+  }).join('');
+  const shelfRows = shelved.map(k => {
+    const plan = planStartReading(k);
+    const meta = plan.refuse === 'done' ? 'All pages read · use Mark Done'
+      : plan.refuse === 'stale' ? 'The week changed · reload to start'
+      : plan.refuse ? `${left(k)} pp left`
+      : `${left(k)} pp left · would end ${weekLabel(plan.end)} at ~${plan.lanePace} pp/wk`;
+    const button = plan.refuse
+      ? '<button class="btn btn-small shelf-btn" disabled>Start reading</button>'
+      : `<button class="btn btn-small btn-primary shelf-btn" data-start-reading="${escapeHtml(k)}">Start reading</button>`;
+    return row(k, meta, button);
+  }).join('');
+  const over = inPlan.length > 2 ? ' <span class="shelf-warn">· your syllabus caps deep reads at 2</span>' : '';
+  return `
+    <details class="shelf-panel" id="shelf-details" data-rendered-open="${open ? 1 : 0}"${open ? ' open' : ''}>
+      <summary class="shelf-summary">
+        <span>📚 Now &amp; Shelf</span>
+        <span class="shelf-counts">Now ${inPlan.length} · Shelf ${shelved.length}${over}</span>
+      </summary>
+      <div class="shelf-body">
+        ${inPlan.length ? `
+          <div class="shelf-group-head">
+            <span>In the plan</span>
+            ${inPlan.length > 1 ? '<button class="btn btn-small btn-ghost" data-shelve-all>Shelve all</button>' : ''}
+          </div>${planRows}` : ''}
+        ${shelved.length ? `
+          <div class="shelf-group-head"><span>On the shelf · no deadline</span></div>${shelfRows}` : ''}
+      </div>
+    </details>`;
 }
 
 // Parse a syntopic-cluster span string into curriculum-month indices.
@@ -1537,7 +1603,13 @@ function getActiveClusters() {
   const cur = CURRENT_MONTH_IDX;
   const windowEnd = cur + 2;
   const result = [];
+  // v28: a cluster whose topic has shelved books and none in the plan is
+  // hidden, so This Week never names books the reader has set aside.
+  const { inPlan, shelved } = getShelfLists();
+  const planTopics = new Set(inPlan.map(k => BOOK_PROGRESS[k].topic));
+  const shelfTopics = new Set(shelved.map(k => BOOK_PROGRESS[k].topic));
   Object.entries(SYNTOPIC_CLUSTERS).forEach(([tid, clusters]) => {
+    if (shelfTopics.has(+tid) && !planTopics.has(+tid)) return;
     const topic = T.find(t => t.id === +tid);
     const color = topic ? topic.color : 'var(--text-muted)';
     clusters.forEach(c => {
@@ -1607,6 +1679,7 @@ function renderBookProgress(bookKey, book) {
   }
 
   const isComplete = isBookComplete(bookKey);
+  const isShelved = !isComplete && isBookShelved(bookKey); // COMPLETE wins
   const pct = (currentPage / totalPages * 100);
   const remaining = Math.max(0, totalPages - currentPage);
 
@@ -1626,13 +1699,16 @@ function renderBookProgress(bookKey, book) {
   // floors to 1 forever and the pace label keeps showing "N PG BEHIND"
   // with the same expected denominator — useful telemetry but invisible
   // to the eye. Surface OVERDUE distinctly so it can't blend in.
-  const weeksOverdue = (hasStarted && !isComplete) ? Math.max(0, curIdx - endIdx) : 0;
+  const weeksOverdue = (hasStarted && !isComplete && !isShelved) ? Math.max(0, curIdx - endIdx) : 0;
   const isOverdue = weeksOverdue > 0;
 
   let paceLabel, paceClass;
   if (isComplete) {
     paceLabel = 'COMPLETE ✓';
     paceClass = 'ahead';
+  } else if (isShelved) {
+    paceLabel = 'ON SHELF';
+    paceClass = 'shelved';
   } else if (!hasStarted) {
     paceLabel = 'UPCOMING';
     paceClass = 'on-track';
@@ -1652,11 +1728,13 @@ function renderBookProgress(bookKey, book) {
   }
 
   const topicColor = `var(--t${book.topic || 2})`;
-  const scheduleLabel = isOverdue
+  const scheduleLabel = isShelved ? 'On the shelf · no deadline'
+    : isOverdue
     ? `Past target · ended ${weekLabel(endWeek)}`
     : hasStarted ? `Active · ends ${weekLabel(endWeek)}` : `Starts ${weekLabel(startWeek)}`;
 
   const goalText = isComplete ? 'Done — pick the next book.'
+    : isShelved ? 'Not scheduled. Start reading to add it to your week.'
     : !hasStarted ? `Begins ${weekLabel(startWeek)} (${diffWeeks(curIdx, startIdx)} weeks from now)`
     : isOverdue ? `${remaining} pp left past target — finish ASAP or push the end week`
     : `read ~${pagesPerWeek} pages (${remaining} pp over ${weeksRemaining} weeks)`;
@@ -1689,7 +1767,7 @@ function renderBookProgress(bookKey, book) {
   ` : '';
 
   return `
-    <div class="reading-progress" style="border-left:3px solid ${topicColor};${isComplete?'opacity:0.7;':''}">
+    <div class="reading-progress" style="border-left:3px solid ${topicColor};${(isComplete || isShelved)?'opacity:0.7;':''}">
       <div class="rp-head">
         <div>
           <div class="rp-title">${escapeHtml(book.title)}</div>
@@ -1710,7 +1788,7 @@ function renderBookProgress(bookKey, book) {
         // Skip if not started or already complete — nothing to project.
         // For overdue books the chunk legitimately stretches to 100% (the
         // floored weeksRemaining=1 makes pagesPerWeek = all remaining).
-        const showTarget = hasStarted && !isComplete && remaining > 0 && pagesPerWeek > 0;
+        const showTarget = hasStarted && !isComplete && !isShelved && remaining > 0 && pagesPerWeek > 0;
         if (!showTarget) {
           return `<div class="rp-bar"><div class="rp-bar-fill" style="width:${pct}%;background:${progressBarColor(pct)};"></div></div>`;
         }
@@ -1728,7 +1806,9 @@ function renderBookProgress(bookKey, book) {
       ${priorityNote}
       <div class="rp-actions">
         ${!isComplete ? `<button class="btn btn-small btn-primary" data-modal="log-session" data-book="${bookKey}">+ Log Pages</button>` : ''}
+        ${isShelved ? `<button class="btn btn-small btn-primary" data-start-reading="${bookKey}">Start reading</button>` : ''}
         <button class="btn btn-small" data-modal="edit-book" data-book="${bookKey}">Edit</button>
+        ${!isComplete && !isShelved ? `<button class="btn btn-small btn-ghost" data-shelve="${bookKey}">Shelve</button>` : ''}
         ${!isComplete ? `<button class="btn btn-small btn-ghost" data-mark-complete="${bookKey}">Mark Done</button>` : `<button class="btn btn-small btn-ghost" data-mark-incomplete="${bookKey}">Reopen</button>`}
       </div>
     </div>
@@ -2447,7 +2527,7 @@ function renderModal() {
         <label class="form-label">Book / Resource</label>
         <select class="form-select" id="session-book">
           <option value="">— General / Notes only —</option>
-          ${activeBooks.map(([k,b]) => `<option value="${k}" ${k===preselectBook?'selected':''}>${b.title} (p.${getCurrentPage(k)+1} / ${b.totalPages})</option>`).join('')}
+          ${activeBooks.map(([k,b]) => `<option value="${k}" ${k===preselectBook?'selected':''}>${b.title} (p.${getCurrentPage(k)+1} / ${b.totalPages})${isBookShelved(k) ? ' · shelved' : ''}</option>`).join('')}
         </select>
       </div>
       <div class="form-row">
@@ -2699,6 +2779,7 @@ function renderModal() {
         <div class="ab-diff-table">${diffRows}</div>
       `}
       ${lockedRows ? `<div class="sec-title">Pinned (${plan.locked.length})</div><div class="ab-diff-table">${lockedRows}</div>` : ''}
+      ${getShelfLists().shelved.length ? `<div class="ab-shelved-note">📚 Shelved (${getShelfLists().shelved.length}): not scheduled. Start reading one from This Week to add it to the plan.</div>` : ''}
       ${plan.unchanged.length ? `
         <details style="margin-top:10px;">
           <summary style="cursor:pointer;font-size:11px;color:var(--text-muted);font-family:'DM Mono',monospace;">Unchanged (${plan.unchanged.length})</summary>
@@ -2883,8 +2964,58 @@ function bind() {
         const k = el.dataset.markIncomplete;
         delete P.bookCompleted[k];
         savePersistent();
+        if (isBookShelved(k)) toast('Reopened: back on the Shelf');
         render();
       });
+    });
+
+    // v28 Now & Shelf. These buttons use data-shelve / data-start-reading,
+    // never data-modal: the generic modal handler would claim them.
+    document.querySelectorAll('[data-shelve]').forEach(el => {
+      el.addEventListener('click', e => {
+        e.stopPropagation();
+        const k = el.dataset.shelve;
+        if (shelveBooks([k])) toast(`${BOOK_PROGRESS[k].title}: moved to the Shelf`);
+        render();
+      });
+    });
+    document.querySelectorAll('[data-start-reading]').forEach(el => {
+      el.addEventListener('click', e => {
+        e.stopPropagation();
+        const k = el.dataset.startReading;
+        const r = startReading(k);
+        if (r.refuse === 'stale') toast('The week changed since this page loaded. Reload first.', true);
+        else if (r.refuse === 'done') toast('All pages read: use Mark Done instead.', true);
+        else if (r.refuse) toast('Could not start this book.', true);
+        else toast(`Reading ${BOOK_PROGRESS[k].title}: ~${r.lanePace} pp/wk, ends ${weekLabel(r.end)}`);
+        render();
+      });
+    });
+    document.querySelectorAll('[data-shelve-all]').forEach(el => {
+      el.addEventListener('click', e => {
+        e.stopPropagation();
+        const keys = getShelfLists().inPlan;
+        if (!confirm(`Move all ${keys.length} books in the plan to the Shelf? Then start up to 2 you'll actually read. The last rebalance can no longer be undone.`)) return;
+        shelveBooks(keys, { clearLastRun: true });
+        S.shelfOpen = true;
+        render();
+      });
+    });
+    document.querySelectorAll('[data-shelf-open]').forEach(el => {
+      el.addEventListener('click', e => {
+        e.stopPropagation();
+        S.shelfOpen = true;
+        render();
+        const panel = document.getElementById('shelf-details');
+        if (panel && panel.scrollIntoView) panel.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      });
+    });
+    // Inserting <details open> fires 'toggle' by itself, so only record a
+    // toggle that differs from what was rendered (i.e. a real user click).
+    const shelfDetails = document.getElementById('shelf-details');
+    if (shelfDetails) shelfDetails.addEventListener('toggle', () => {
+      const rendered = shelfDetails.dataset.renderedOpen === '1';
+      if (shelfDetails.open !== rendered) S.shelfOpen = shelfDetails.open;
     });
 
     // Delete session

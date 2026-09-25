@@ -77,6 +77,25 @@ test('removed: slip badge and the Obsidian + Anki tagline', () => {
   assert.deepEqual(errors, []);
 });
 
+test('export never contains the token, and round-trips through import (keeping the local sync block)', () => {
+  const token = 'ghp_EXPORT_TEST_TOKEN';
+  const a = load({ state: { ...lapsedReader(), sync: { token, gistId: 'g', lastKnownUpdatedAt: null } } });
+  a.run('exportState()');
+  assert.equal(a.exported.length, 1, 'one export written');
+  const text = a.exported[0];
+  assert.ok(!text.includes(token), 'the export must not carry the token');
+  const parsed = JSON.parse(text);
+  assert.ok(!('sync' in parsed), 'no sync block at all');
+  assert.equal(parsed.sessions.length, lapsedReader().sessions.length);
+
+  // Import on another device that has its own sync connection.
+  const b = load({ state: { sync: { token: 'ghp_LOCAL', gistId: 'g2', lastKnownUpdatedAt: null } } });
+  b.run(`importState({ text: ${JSON.stringify(text)} })`);
+  assert.equal(b.run('P.sessions.length'), lapsedReader().sessions.length, 'state imported');
+  assert.equal(b.run('P.sync.token'), 'ghp_LOCAL', 'the local sync block survives the import');
+  assert.deepEqual(b.errors, []);
+});
+
 // A gist response carrying a drafts.json that tries to inject a book and a topic.
 function gistWith(stateObj) {
   return {

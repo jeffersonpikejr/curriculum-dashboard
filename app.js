@@ -501,7 +501,9 @@ function getPagesByDay(daysBack) {
 
 // ── EXPORT / IMPORT ──
 function exportState() {
-  const data = JSON.stringify(P, null, 2);
+  // statePayload() strips P.sync, so the file never carries the GitHub token
+  // (CUR-027). Flat on purpose: any version's importState can read it.
+  const data = JSON.stringify(statePayload(), null, 2);
   const blob = new Blob([data], { type: 'application/json' });
   const url = URL.createObjectURL(blob);
   const a = document.createElement('a');
@@ -2412,7 +2414,7 @@ function renderModal() {
       <div class="form-group">
         <label class="form-label">Export</label>
         <button class="btn" id="data-export" style="width:100%;">Download State as JSON</button>
-        <div class="form-help">Save a backup of your progress</div>
+        <div class="form-help">Save a backup of your progress (never includes your sync token)</div>
       </div>
       <div class="form-group">
         <label class="form-label">Import</label>

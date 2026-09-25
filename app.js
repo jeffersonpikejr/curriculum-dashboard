@@ -823,52 +823,6 @@ function toast(msg, isError) {
   setTimeout(() => el.remove(), 2000);
 }
 
-// ── SESSION TIMER ──
-let timerState = { running: false, paused: false, startTs: 0, elapsedSec: 0, pausedAt: 0 };
-let timerInterval = null;
-
-function startTimer() {
-  if (timerState.running) return;
-  timerState.running = true;
-  timerState.paused = false;
-  timerState.startTs = Date.now() - timerState.elapsedSec * 1000;
-  timerInterval = setInterval(updateTimerDisplay, 1000);
-  updateTimerDisplay();
-}
-function pauseTimer() {
-  if (!timerState.running) return;
-  timerState.paused = !timerState.paused;
-  if (timerState.paused) {
-    clearInterval(timerInterval);
-    timerState.elapsedSec = Math.floor((Date.now() - timerState.startTs) / 1000);
-  } else {
-    timerState.startTs = Date.now() - timerState.elapsedSec * 1000;
-    timerInterval = setInterval(updateTimerDisplay, 1000);
-  }
-  updateTimerDisplay();
-}
-function resetTimer() {
-  clearInterval(timerInterval);
-  timerState = { running: false, paused: false, startTs: 0, elapsedSec: 0, pausedAt: 0 };
-  updateTimerDisplay();
-}
-function updateTimerDisplay() {
-  const el = document.getElementById('timer-display');
-  if (!el) return;
-  let sec;
-  if (timerState.running && !timerState.paused) {
-    sec = Math.floor((Date.now() - timerState.startTs) / 1000);
-    timerState.elapsedSec = sec;
-  } else {
-    sec = timerState.elapsedSec;
-  }
-  const h = Math.floor(sec / 3600);
-  const m = Math.floor((sec % 3600) / 60);
-  const s = sec % 60;
-  el.textContent = `${String(h).padStart(2,'0')}:${String(m).padStart(2,'0')}:${String(s).padStart(2,'0')}`;
-  el.className = 'timer-display ' + (timerState.paused ? 'paused' : (timerState.running ? 'running' : ''));
-}
-
 // ── RENDER ──
 function isViewportNarrow() {
   try { return window.innerWidth <= 600; } catch (_) { return false; }
@@ -911,7 +865,6 @@ function render() {
           <span class="action-bar-label">Quick Actions</span>
           <button class="btn btn-primary" data-modal="log-session">+ Log Session</button>
           <button class="btn" data-modal="leverage"><span class="desktop-only">+ Leverage Note</span><span class="mobile-only">+ Note</span></button>
-          <button class="btn" data-modal="timer">⏱ <span class="desktop-only">Timer</span></button>
           <button class="btn" data-modal="autobalance" title="Fit end dates to your measured weekly capacity">⚖ <span class="desktop-only">Rebalance</span></button>
           <span style="flex:1;"></span>
           <button class="btn btn-ghost btn-small" data-modal="sync">Sync</button>
@@ -2429,8 +2382,8 @@ function renderModal() {
         </div>
         <div class="form-group">
           <label class="form-label">Duration (min)</label>
-          <input type="number" class="form-input" id="session-duration" min="0" placeholder="${timerState.elapsedSec ? Math.round(timerState.elapsedSec/60) : ''}">
-          ${timerState.elapsedSec ? `<div class="form-help">Pre-filled from timer (${Math.round(timerState.elapsedSec/60)} min)</div>` : '<div class="form-help">Optional</div>'}
+          <input type="number" class="form-input" id="session-duration" min="0">
+          <div class="form-help">Optional</div>
         </div>
       </div>
       <div class="form-group">
@@ -2520,25 +2473,6 @@ function renderModal() {
         <button class="btn btn-primary" id="save-edit" data-book="${k}">Save</button>
       `;
     }
-  } else if (type === 'timer') {
-    title = 'Session Timer';
-    body = `
-      <div id="timer-display" class="timer-display ${timerState.running ? (timerState.paused ? 'paused' : 'running') : ''}">
-        00:00:00
-      </div>
-      <div style="display:flex;gap:8px;justify-content:center;margin-top:12px;">
-        ${!timerState.running ?
-          `<button class="btn btn-primary" id="timer-start">▶ Start</button>` :
-          `<button class="btn" id="timer-pause">${timerState.paused ? '▶ Resume' : '⏸ Pause'}</button>`
-        }
-        <button class="btn" id="timer-reset">Reset</button>
-        <button class="btn btn-primary" id="timer-log">Log as Session</button>
-      </div>
-      <div style="font-size:11px;color:var(--text-muted);text-align:center;margin-top:12px;font-style:italic;">
-        Timer keeps running when modal closes. Reopen any time to log.
-      </div>
-    `;
-    footer = `<button class="btn" onclick="closeModal()">Close</button>`;
   } else if (type === 'data') {
     title = 'Data Management';
     body = `
@@ -2945,9 +2879,6 @@ function bind() {
             return;
           }
           logSession(book, pages || 0, duration || 0, notes, sessionDate);
-          if (timerState.elapsedSec && Math.abs(+duration - Math.round(timerState.elapsedSec/60)) < 1) {
-            resetTimer();
-          }
           closeModal();
           const dateLabel = (sessionDate && sessionDate !== todayIso()) ? ` (${sessionDate})` : '';
           toast(pages ? `+${pages} pages logged${dateLabel}` : `Session logged${dateLabel}`);
@@ -3131,16 +3062,6 @@ function bind() {
       });
     }
 
-    // Timer controls
-    const tStart = document.getElementById('timer-start');
-    if (tStart) tStart.addEventListener('click', () => { startTimer(); render(); });
-    const tPause = document.getElementById('timer-pause');
-    if (tPause) tPause.addEventListener('click', () => { pauseTimer(); render(); });
-    const tReset = document.getElementById('timer-reset');
-    if (tReset) tReset.addEventListener('click', () => { resetTimer(); render(); });
-    const tLog = document.getElementById('timer-log');
-    if (tLog) tLog.addEventListener('click', () => { closeModal(); setTimeout(() => openModal('log-session'), 100); });
-
     // Data management
     const exp = document.getElementById('data-export');
     if (exp) exp.addEventListener('click', exportState);
@@ -3181,11 +3102,6 @@ function bind() {
         closeModal();
       }
     });
-
-    // Init timer display if timer modal is open
-    if (modalState && modalState.type === 'timer') {
-      updateTimerDisplay();
-    }
 
     // Refresh sync badge every 30s so "synced Xs ago" stays current
     if (!window._syncBadgeRefresh) {

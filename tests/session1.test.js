@@ -39,6 +39,18 @@ test('removed: dice / Activity Roll', () => {
   });
 });
 
+test('removed: reading timer (and the Log Session form no longer reads it)', () => {
+  assertRemoved('timer', {
+    identifiers: ['timerState', 'timerInterval', 'startTimer', 'pauseTimer', 'resetTimer', 'updateTimerDisplay'],
+    strings: ["type === 'timer'", 'data-modal="timer"', 'timer-display', 'Pre-filled from timer'],
+    css: ['.timer-display'],
+  });
+  const { run, errors } = load({ state: lapsedReader() });
+  const html = run(`openModal('log-session', {}); renderModal()`);
+  assert.ok(html.includes('id="session-duration"'), 'the Duration field stays');
+  assert.deepEqual(errors, []);
+});
+
 // A gist response carrying a drafts.json that tries to inject a book and a topic.
 function gistWith(stateObj) {
   return {

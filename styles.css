@@ -173,9 +173,6 @@ body.mobile-active .deliverable-check { font-size: 12px; min-height: 32px; paddi
 body.mobile-active .deliverable-check input[type="checkbox"] { width: 18px; height: 18px; }
 body.mobile-active .deliverable-check input[type="checkbox"]:checked::after { top: 0; left: 3px; font-size: 14px; }
 
-/* Timer display — bigger for one-glance read */
-body.mobile-active .timer-display { font-size: 32px; padding: 20px; }
-
 /* Log entry — wrap meta */
 body.mobile-active .log-entry { padding: 10px 12px; }
 body.mobile-active .log-entry-head { flex-wrap: wrap; gap: 4px; }
@@ -664,16 +661,6 @@ input[type="range"] { width: 80px; accent-color: var(--text-muted); height: 3px;
   from { opacity: 0; transform: translateX(-50%) translateY(10px); }
   to { opacity: 1; transform: translateX(-50%) translateY(0); }
 }
-
-/* Session timer */
-.timer-display {
-  font-family: 'DM Mono', monospace; font-size: 24px; font-weight: 600;
-  color: var(--accent-good); text-align: center; padding: 16px;
-  background: var(--bg-card); border-radius: 6px; margin: 12px 0;
-  letter-spacing: 0.1em;
-}
-.timer-display.running { color: var(--accent-good); }
-.timer-display.paused { color: var(--accent-warn); }
 
 /* Suggestion card */
 .suggestion-card {

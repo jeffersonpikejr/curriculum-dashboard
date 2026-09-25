@@ -41,6 +41,7 @@ After a hard refresh, the footer shows the same version.
 
 ## Changelog
 
+- **v28** (2026-09-24): Now & Shelf. Shelve books to take them out of the plan, and Start reading one when you're ready; the behind banner offers Right-size while more than two books are in play. Removed never-used features (Add Resource and drafts, the dice, the timer, the in-app leverage log, the slip badge). Export no longer writes the sync token. Default capacity is 40 pp/wk (was 120). First committed tests and a pre-commit hook that can fail.
 - **v27** (2026-07-04): Focus-mode rebalancer, undo last rebalance, chronic-slip badge, gist conflict guard, dynamic week Gantt, stale-week banner (ROADMAP P2).
 - **v26** (2026-07-03): Autobalance. A capacity-fit rebalancer with preview and apply, a behind banner, and audit provenance (ROADMAP P1).
 - **v1–v25** (2026-05-18/19): Initial build sprint: timeline, This Week pacing, session log, gist sync, schedule audit log.

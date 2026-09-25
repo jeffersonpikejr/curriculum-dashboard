@@ -2,6 +2,8 @@
 
 _Refreshed: 2026-07-03. Prior roadmap (P0–P4, items #1–#14) complete as of the 2026-05-18/19 build sprint; #6 confirmed never landed and is superseded below._
 
+> **Status (2026-09-24):** P1 ✅ (v26) and P2 ✅ (v27) shipped. A council review on 2026-09-24 found scope, not code, to be the binding constraint and replaced the open P3/P4 items with its own fix list (bottom of this file). Its Session 1 shipped as **v28 (Now & Shelf)**.
+
 Headline: **Autobalance** — when actual pace falls behind plan, propose a capacity-fitted reschedule that keeps the weekly plan realistic in volume and propagates new due dates through the engine and every UI surface.
 
 Design provenance: three independent designs (minimal-diff / derived-schedule-core / capacity-first) scored by a three-lens judge panel (engineering fit — verified against source line-by-line; algorithm stress tests; product/UX). Winner: minimal-diff core built on the existing override + audit-log substrate, with grafts from both runners-up.
@@ -158,7 +160,7 @@ In `renderThisWeek` after the load-band block (app.js:1149-1154):
 
 # ROADMAP
 
-## P1 — Autobalance (headline)
+## P1 — Autobalance (headline) ✅ shipped 2026-07-03 (v26)
 
 | # | Item | Rationale | Size |
 |---|------|-----------|------|
@@ -169,35 +171,35 @@ In `renderThisWeek` after the load-band block (app.js:1149-1154):
 | 1.5 | Preview/apply modal + `applyRebalancePlan` + action-bar button | The trust surface: explicit diff, locks, staleness + week-drift guards, audit entries | M |
 | 1.6 | Capacity-relative behind banner + snooze + `⚖ auto` log chip | Detection without shame; provenance in Schedule Changes | S |
 
-## P2 — Scheduling trust & reach
+## P2 — Scheduling trust & reach ✅ shipped 2026-07-04 (v27)
 
 | # | Item | Rationale | Size |
 |---|------|-----------|------|
 | 2.1 | Undo last rebalance (`lastRun.changes` reversed, `source:'autobalance-undo'`) | One-click confidence; edit-reset only reverts to data.js defaults, not pre-rebalance values | S |
-| 2.2 | Chronic-slip stats from `P.scheduleLog` in autobalance preview + edit-book modal | The explicitly stated purpose of P4 #14 ("surface which books chronically slip and by how much") | M |
-| 2.3 | Upcoming start-slides + opt-in ahead-compression in solver | Closes the recurring-nag loop and the never-shrink ratchet | M |
+| 2.2 | ~~Chronic-slip stats from `P.scheduleLog` in autobalance preview + edit-book modal~~ **Removed in v28:** the badge counted the rebalancer's own moves as the reader's slips | The explicitly stated purpose of P4 #14 ("surface which books chronically slip and by how much") | M |
+| 2.3 | Upcoming start-slides + opt-in ahead-compression in solver (shipped as Focus mode) | Closes the recurring-nag loop and the never-shrink ratchet | M |
 | 2.4 | Gist push conflict guard (compare remote `updated_at`/etag before PATCH; warn on mismatch) | LWW whole-file clobber is the systemic hazard; autobalance concentrates more value in the override maps | M |
 | 2.5 | Extend `weeklyGantt` past hardcoded months 0-5 (app.js:1831-1835) | Rebalanced ends past Oct 2026 currently vanish from Week zoom — moves look like they "didn't take" | S/M |
 | 2.6 | Stale-'now' detection (week drift from frozen CURRENT_* on render/visibilitychange → reload banner) | Long-lived tabs silently show stale pacing; generalizes the apply-time abort | S |
 
-## P3 — Debt paydown (unlocked by 1.1)
+## P3 — Debt paydown · superseded by the council fix list (2026-09-24)
 
 | # | Item | Rationale | Size |
 |---|------|-----------|------|
 | 3.1 | Migrate ~8 inline `m*4+w` / `split('-W')` sites onto `weekIdx`/`idxToWeekKey` | Single week-math authority | M |
-| 3.2 | Extract pure schedule/pacing math into a testable module + node golden tests (bit-parity fixtures) | First tests in the repo, gated migration — the scheduler-core payoff, de-risked | M/L |
-| 3.3 | Dedupe `weekLabel` vs `weekKeyToLabel` | Near-identical implementations | S |
+| 3.2 | Extract pure schedule/pacing math into a testable module + node golden tests (bit-parity fixtures). **Tests ✅ v28** (`tests/`, node:test + vm harness); the module split is still open | First tests in the repo, gated migration — the scheduler-core payoff, de-risked | M/L |
+| 3.3 | ~~Dedupe `weekLabel` vs `weekKeyToLabel`~~ Moot: `weekKeyToLabel` removed in v28 | Near-identical implementations | S |
 | 3.4 | Stable session ids; `deleteSession` by id not array index | Index deletion corrupts progress if any UI ever reorders/filters | S |
 | 3.5 | `escapeHtml` audit (renderCluster interpolates title/desc raw; sweep all innerHTML sites) | Known laxity; cheap insurance | S |
 | 3.6 | Replace `document.write('?v='+Date.now())` cache-buster with APP_VERSION-derived URLs | Assets never cached — wastes bandwidth, defeats offline | S |
-| 3.7 | macOS commit pipeline (replace dead .ps1 tooling with a shell script or git hook; UTF-8-safe) | Zero commits since 2026-05-19 partly because the Windows pipeline has no path on this Mac | S |
-| 3.8 | loadPersistent-grade normalization inside `pullFromGist` / `importState` | Both bypass type guards today; every new P field needs defensive accessors as workaround | S |
+| 3.7 | ✅ v28: `.githooks/pre-commit` (syntax + tests, can fail) replaces the retired .ps1 tooling; version bumped in each ship commit | Zero commits since 2026-05-19 partly because the Windows pipeline has no path on this Mac | S |
+| 3.8 | ✅ v27: `normalizePersistent` runs on load, pull and import | Both bypass type guards today; every new P field needs defensive accessors as workaround | S |
 
-## P4 — Content lifecycle & polish
+## P4 — Content lifecycle & polish · superseded by the council fix list (2026-09-24)
 
 | # | Item | Rationale | Size |
 |---|------|-----------|------|
-| 4.1 | Re-baseline tool: extend `generatePatch` to emit data.js `BOOK_PROGRESS` snippets from live overrides | The cure for post-autobalance ◆ drift proliferation — promote accepted schedule to new defaults | M |
+| 4.1 | Re-baseline: promote live overrides into data.js `BOOK_PROGRESS` (`generatePatch` was removed in v28; recoverable at `0a65914`, but a direct data.js edit is simpler) | The cure for post-autobalance ◆ drift proliferation — promote accepted schedule to new defaults | M |
 | 4.2 | Machine-readable cluster spans (structured startWeek/endWeek alongside prose, or derive from member books) | `parseClusterSpan` free-text is fragile/fail-closed; cluster metas have zero drift affordance | M |
 | 4.3 | Study Plan "When" drift affordance (compare anchor vs live book span; mark stale rows) | The one schedule surface with no drift handling; autobalance multiplies its staleness | M |
 | 4.4 | Data-driven tier (topic-level `tier` field with `tierOf` fallback) | `tierOf` hardcodes ids; runtime-added topics forced to tier 4, silently deprioritized by autobalance | S |
@@ -205,3 +207,30 @@ In `renderThisWeek` after the load-band block (app.js:1149-1154):
 | 4.6 | Fix save-edit unconditional `P.bookProgress[k] = newPage` write | Writes a page override even when unchanged, permanently masking later data.js `currentPage` edits | S |
 
 **Sequencing:** 1.1→1.6 strictly ordered (each commit shippable). 2.1/2.2 depend only on P1. 2.4 is independent — pull forward if multi-device use increases. 3.1 precedes 3.2. 4.1 becomes valuable ~a month after autobalance is in regular use, once drift markers accumulate.
+
+---
+
+# Council fix list (2026-09-24)
+
+A six-seat council reviewed the tool (4/10). Diagnosis: 1,879 pages across 10 concurrent books against a real pace of 16–48 pp/wk makes any plan nag, so the fix starts with scope. Full findings register and rulings live in the owner's notes.
+
+## Session 1 ✅ shipped 2026-09-24 (v28 · Now & Shelf)
+
+| # | Item | Result |
+|---|------|--------|
+| P1-1 | Committed tests + a pre-commit hook that can fail | `tests/` (node:test + vm harness, synthetic fixtures), `.githooks/pre-commit`; .ps1 tooling retired |
+| P1-2 | Subtract never-used features | Removed Add Resource → drafts → patch, the dice, the timer, the in-app leverage log UI, the slip badge, the Obsidian + Anki tagline (~850 lines of app.js, ~150 of CSS) |
+| P1-3 | Shelve flag | Now & Shelf panel: Shelve / Start reading / Shelve all; shelved books leave demand, overdue, banner, solver, overlays, clusters |
+| pulled forward | From Session 2 | Export never writes the token; default capacity 40 (was 120); pace pill measures from the start of the week; log fields escaped |
+
+## Session 2 (next)
+
+Acceptance contract: `tests/todo/session2.contract.js` (`npm run test:todo`).
+
+| # | Item |
+|---|------|
+| P1-4 | Honest capacity (age-labelled all-time median, censored target-met weeks); footer shows committed load as % of capacity; Apply writes exactly the previewed plan |
+| P1-5 | Split weekly rate from overdue backlog; anchor the pace pill to the page at promotion |
+| P1-6 | Sync safety floor: snapshots before pull/connect/import, never PATCH without a baseline, roll back a failed Connect, Update-token without a pull |
+| P1-7 | Scope `git`/`gh` agent permissions per repo (owner action) |
+| P2-4 | Decide the calendar horizon before 2027-04-01 (the clock runs backward after 2027-06-30) |

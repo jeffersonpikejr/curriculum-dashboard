@@ -69,6 +69,7 @@ const DEFAULT_PERSISTENT = {
   bookStartOverrides: {},
   bookEndOverrides: {},
   bookCompleted: {},
+  bookShelved: {},        // v28 Now & Shelf: {bookKey: true} = out of the plan, no deadline
   deliverablesDone: {},
   sessions: [],
   leverageLog: [],   // legacy: UI removed in v28; kept so older devices and the gist round-trip it
@@ -114,6 +115,8 @@ function normalizePersistent(merged) {
   if (!merged.bookStartOverrides || typeof merged.bookStartOverrides !== 'object') merged.bookStartOverrides = {};
   if (!merged.bookEndOverrides || typeof merged.bookEndOverrides !== 'object') merged.bookEndOverrides = {};
   if (!merged.bookCompleted || typeof merged.bookCompleted !== 'object') merged.bookCompleted = {};
+  // Rejects arrays too: keys set on an array vanish when it is saved as JSON.
+  if (!merged.bookShelved || typeof merged.bookShelved !== 'object' || Array.isArray(merged.bookShelved)) merged.bookShelved = {};
   if (!merged.deliverablesDone || typeof merged.deliverablesDone !== 'object') merged.deliverablesDone = {};
   if (!Array.isArray(merged.sessions)) merged.sessions = [];
   if (!Array.isArray(merged.leverageLog)) merged.leverageLog = [];
@@ -293,7 +296,7 @@ function getTopicBookActiveMonths(topicId) {
   const months = new Set();
   Object.entries(BOOK_PROGRESS).forEach(([k, b]) => {
     if (!b || b.topic !== topicId) return;
-    if (isBookComplete(k)) return;
+    if (!isBookInPlan(k)) return;
     const startWeek = getStartWeek(k);
     const endWeek = getEndWeek(k);
     if (!startWeek || !endWeek) return;
@@ -311,7 +314,7 @@ function getTopicBookActiveWeekKeys(topicId) {
   const weeks = new Set();
   Object.entries(BOOK_PROGRESS).forEach(([k, b]) => {
     if (!b || b.topic !== topicId) return;
-    if (isBookComplete(k)) return;
+    if (!isBookInPlan(k)) return;
     const startWeek = getStartWeek(k);
     const endWeek = getEndWeek(k);
     if (!startWeek || !endWeek) return;
@@ -331,6 +334,98 @@ function getTopicBookActiveWeekKeys(topicId) {
 
 function isBookComplete(bookKey) {
   return P.bookCompleted[bookKey] === true;
+}
+
+// ── NOW & SHELF (v28, council P1-3) ──
+// The right-size tool. A shelved book leaves the plan entirely: no deadline,
+// no weekly demand, no overdue, no solver lane, no timeline overlay. It stays
+// loggable. COMPLETE wins: a finished book is complete whatever its shelf
+// flag says, and reopening it returns it to the shelf. All mutation goes
+// through the named functions below so tests can drive them; bind() only
+// wires buttons to them.
+function isBookShelved(bookKey) {
+  return !!(P.bookShelved && P.bookShelved[bookKey] === true);
+}
+
+function isBookInPlan(bookKey) {
+  return !isBookComplete(bookKey) && !isBookShelved(bookKey);
+}
+
+// Unfinished books split into the plan (active or upcoming) and the shelf.
+// Completed books appear in neither list.
+function getShelfLists() {
+  const inPlan = [], shelved = [];
+  Object.entries(BOOK_PROGRESS).forEach(([k, b]) => {
+    if (!b || isBookComplete(k)) return;
+    (isBookShelved(k) ? shelved : inPlan).push(k);
+  });
+  return { inPlan, shelved };
+}
+
+// Move books onto the shelf. Dates are left alone: they mean nothing while
+// shelved, and Start reading rewrites them. Each book's autobalance pin is
+// cleared, since a shelved book has no schedule to protect. With
+// {clearLastRun: true} ("Shelve all") the last rebalance can no longer be
+// undone; undoing it would only rewrite shelved books' dates. One save.
+function shelveBooks(keys, opts) {
+  const ab = ensureAutobalanceState();
+  let n = 0;
+  (keys || []).forEach(k => {
+    if (!BOOK_PROGRESS[k] || isBookComplete(k) || isBookShelved(k)) return;
+    P.bookShelved[k] = true;
+    delete ab.pinned[k];
+    logScheduleChange(k, 'shelf', 'now', 'shelf', 'shelf');
+    n++;
+  });
+  if (n) {
+    if (opts && opts.clearLastRun) { ab.lastRun = null; ab.lastRunTs = null; }
+    savePersistent();
+  }
+  return n;
+}
+
+// Where a book would land if started now. Pure: no writes.
+// start = this curriculum week; end = enough weeks to finish at one focus
+// lane (half the weekly capacity, the solver's laneRate), clamped to the
+// horizon. Returns {start, end, lanePace, weeks} or {refuse: reason}.
+function planStartReading(bookKey) {
+  const b = BOOK_PROGRESS[bookKey];
+  if (!b) return { refuse: 'unknown' };
+  if (isBookComplete(bookKey)) return { refuse: 'complete' };
+  if (isWeekStale()) return { refuse: 'stale' };
+  const cIdx = CURRENT_MONTH_IDX * 4 + CURRENT_WEEK_OF_MONTH;
+  if (!isBookShelved(bookKey)) {
+    const sIdx = weekIdx(getStartWeek(bookKey));
+    if (sIdx !== null && sIdx <= cIdx) return { refuse: 'active' }; // already being read: keep its history
+  }
+  const remaining = Math.max(0, (b.totalPages || 0) - getCurrentPage(bookKey));
+  if (remaining === 0) return { refuse: 'done' };
+  const lanePace = readingLanePace();
+  const weeks = Math.max(1, Math.ceil(remaining / lanePace));
+  const endIdx = Math.min(MAX_WEEK_IDX, cIdx + weeks - 1);
+  return { start: CURRENT_WEEK_KEY, end: idxToWeekKey(endIdx), lanePace, weeks };
+}
+
+// Take a book off the shelf and write its planned window with the save-edit
+// discipline: capture prev via the accessors, store an override or delete it
+// when it equals the data.js default (keeps the ◆ drift badges truthful), log
+// each change, save once. Returns the plan, or {refuse} without writing.
+function startReading(bookKey) {
+  const plan = planStartReading(bookKey);
+  if (plan.refuse) return plan;
+  const b = BOOK_PROGRESS[bookKey];
+  const prevStart = getStartWeek(bookKey), prevEnd = getEndWeek(bookKey);
+  const wasShelved = isBookShelved(bookKey);
+  delete P.bookShelved[bookKey];
+  if (plan.start === b.startWeek) delete P.bookStartOverrides[bookKey];
+  else P.bookStartOverrides[bookKey] = plan.start;
+  if (plan.end === b.endWeek) delete P.bookEndOverrides[bookKey];
+  else P.bookEndOverrides[bookKey] = plan.end;
+  if (wasShelved) logScheduleChange(bookKey, 'shelf', 'shelf', 'now', 'shelf');
+  logScheduleChange(bookKey, 'startWeek', prevStart, getStartWeek(bookKey), 'shelf');
+  logScheduleChange(bookKey, 'endWeek', prevEnd, getEndWeek(bookKey), 'shelf');
+  savePersistent();
+  return plan;
 }
 
 function deliverableKey(topicId, subLetter, weekId) {
@@ -874,7 +969,7 @@ function getActiveBookEntries() {
   const cIdx = CURRENT_MONTH_IDX * 4 + CURRENT_WEEK_OF_MONTH;
   return Object.entries(BOOK_PROGRESS).filter(([k, b]) => {
     if (!b) return false;
-    if (isBookComplete(k)) return false;
+    if (!isBookInPlan(k)) return false;
     const sIdx = weekIdx(getStartWeek(k));
     const eIdx = weekIdx(getEndWeek(k));
     if (sIdx === null || eIdx === null) return false;
@@ -948,7 +1043,7 @@ function computeRebalancePlan(opts) {
   // POOL — every non-complete book, via the live accessors.
   const pool = [], markDone = [], invalid = [];
   Object.entries(BOOK_PROGRESS).forEach(([k, b]) => {
-    if (!b || isBookComplete(k)) return;
+    if (!b || !isBookInPlan(k)) return; // complete or shelved: not scheduled
     const sIdx = weekIdx(getStartWeek(k));
     const eIdx = weekIdx(getEndWeek(k));
     if (sIdx === null || eIdx === null) {
@@ -1085,11 +1180,35 @@ function loadBand(weeklyTarget) {
   return { label: 'OVERLOAD ⚠', cls: 'behind' };
 }
 
+// Fallback weekly capacity when there is no manual setting and no measured
+// pace. 40 is close to the real active-period reading pace; the previous 120
+// was about 2.5x that and turned every post-lapse rebalance into an
+// unrealistic plan (CUR-002). Session 2 (P1-4) replaces it with an
+// age-labelled all-time median.
+const DEFAULT_CAPACITY = 40;
+
+// Weekly capacity for placing a book: manual setting, then measured pace,
+// then DEFAULT_CAPACITY, clamped [10, 400]. Same source order as the behind
+// banner, so the two never disagree.
+function readingCapacity() {
+  const ab = getAutobalanceConfig();
+  let c = (ab.capacityMode === 'manual' && ab.manualCapacity) ? ab.manualCapacity : null;
+  if (c == null) { const m = getMeasuredCapacity(); if (m.value != null) c = m.value; }
+  if (c == null || !isFinite(c) || c <= 0) c = DEFAULT_CAPACITY;
+  return Math.max(10, Math.min(400, Math.round(c)));
+}
+
+// One focus lane = half the weekly capacity, the solver's laneRate. A book
+// started at this pace is left alone by a later Rebalance at the same capacity.
+function readingLanePace() {
+  return Math.max(1, Math.floor(readingCapacity() / 2));
+}
+
 // Effective capacity from the modal's context — clamped [10, 400]; falls
-// back to measured, then the honest default (120, labeled as such in the UI).
+// back to measured, then DEFAULT_CAPACITY (labeled as such in the UI).
 function abEffectiveCapacity(ctx) {
   let v = Math.round(+ctx.capacityInput);
-  if (isNaN(v) || v <= 0) v = (ctx.measured && ctx.measured.value != null) ? ctx.measured.value : 120;
+  if (isNaN(v) || v <= 0) v = (ctx.measured && ctx.measured.value != null) ? ctx.measured.value : DEFAULT_CAPACITY;
   return Math.max(10, Math.min(400, v));
 }
 
@@ -1118,7 +1237,7 @@ function applyRebalancePlan(plan, prefs) {
   let skipped = 0;
   plan.changes.forEach(ch => {
     const book = BOOK_PROGRESS[ch.bookKey];
-    if (!book || isBookComplete(ch.bookKey)) { skipped++; return; }
+    if (!book || !isBookInPlan(ch.bookKey)) { skipped++; return; }
     const prevStart = getStartWeek(ch.bookKey);
     const prevEnd   = getEndWeek(ch.bookKey);
     // Per-change staleness guard: a gist pull or second-tab edit under the
@@ -1205,7 +1324,7 @@ function renderThisWeek() {
 
   // Upcoming books (start within next 4 weeks)
   const upcomingBooks = Object.entries(BOOK_PROGRESS).filter(([k,b]) => {
-    if (isBookComplete(k)) return false;
+    if (!isBookInPlan(k)) return false;
     const startWeek = getStartWeek(k);
     if (!startWeek) return false;
     try {
@@ -1313,7 +1432,7 @@ function renderThisWeek() {
     ${showRebalanceBanner ? `
       <div class="rebalance-banner">
         <div class="rebalance-banner-text">
-          <strong>Plan asks ${weeklyTarget} pp/wk</strong>${abCap != null ? ` · your measured pace is ~${abCap} pp/wk` : ' · no measured pace yet'}${overdueCount ? ` · ${overdueCount} overdue` : ''}
+          <strong>Plan asks ${weeklyTarget} pp/wk</strong>${abCap != null ? ` · your measured pace is ~${abCap} pp/wk` : ' · no recent reading pace'}${overdueCount ? ` · ${overdueCount} overdue` : ''}
         </div>
         <div class="rebalance-banner-actions">
           <button class="btn btn-small btn-primary" data-modal="autobalance">⚖ Rebalance</button>
@@ -1633,6 +1752,7 @@ function diffWeeks(curIdx, targetIdx) {
 function formatBookSchedule(bookKey) {
   const book = BOOK_PROGRESS[bookKey];
   if (!book) return null;
+  if (isBookShelved(bookKey) && !isBookComplete(bookKey)) return { text: 'Shelved', drifted: false };
   const liveStart = getStartWeek(bookKey);
   const liveEnd   = getEndWeek(bookKey);
   if (!liveStart || !liveEnd) return null;
@@ -1664,6 +1784,7 @@ function getDerivedTopicTimeframe(t) {
   // (a) Books belonging to this topic — use live (override-aware) accessors.
   Object.entries(BOOK_PROGRESS).forEach(([k, b]) => {
     if (!b || b.topic !== t.id) return;
+    if (isBookShelved(k) && !isBookComplete(k)) return; // a shelved book's stale dates don't stretch the topic
     const sw = getStartWeek(k);
     const ew = getEndWeek(k);
     if (!sw || !ew) return;
@@ -2249,7 +2370,7 @@ function renderLog() {
         <div class="log-entry">
           <div class="log-entry-head">
             <div>
-              <div class="log-entry-book">${book ? book.title : (s.bookKey || 'General study')}</div>
+              <div class="log-entry-book">${escapeHtml(book ? book.title : (s.bookKey || 'General study'))}</div>
               <div class="log-entry-meta">${date.toLocaleDateString('en-US',{weekday:'short',month:'short',day:'numeric'})} · ${date.toLocaleTimeString('en-US',{hour:'numeric',minute:'2-digit'})} · ${s.pagesRead || 0} pp · ${s.durationMin || 0} min</div>
             </div>
             <button class="btn btn-small btn-ghost btn-danger" data-delete-session="${P.sessions.indexOf(s)}" title="Delete session">×</button>
@@ -2272,16 +2393,18 @@ function renderLog() {
       const d = new Date(e.ts);
       const book = BOOK_PROGRESS[e.bookKey];
       const title = book ? book.title : (e.bookKey || '?');
-      const fieldLabel = e.field === 'startWeek' ? 'Start' : (e.field === 'endWeek' ? 'End' : e.field);
+      const fieldLabel = e.field === 'startWeek' ? 'Start' : e.field === 'endWeek' ? 'End'
+        : e.field === 'shelf' ? (e.to === 'shelf' ? 'Moved to Shelf' : 'Back in the plan') : e.field;
       // P1 #1.6: provenance chip — automated writes are visually distinct
       // from manual edits.
       const sourceChip = e.source === 'autobalance' ? '<span class="auto-chip">⚖ auto</span>'
-        : e.source === 'autobalance-undo' ? '<span class="auto-chip">⚖ undo</span>' : '';
+        : e.source === 'autobalance-undo' ? '<span class="auto-chip">⚖ undo</span>'
+        : e.source === 'shelf' ? '<span class="auto-chip">📚 shelf</span>' : '';
       return `
         <div class="log-entry">
           <div class="log-entry-head">
             <div>
-              <div class="log-entry-book">${escapeHtml(title)} · ${fieldLabel}${sourceChip}</div>
+              <div class="log-entry-book">${escapeHtml(title)} · ${escapeHtml(fieldLabel)}${sourceChip}</div>
               <div class="log-entry-meta">${d.toLocaleDateString('en-US',{weekday:'short',month:'short',day:'numeric'})} · ${d.toLocaleTimeString('en-US',{hour:'numeric',minute:'2-digit'})} · ${escapeHtml(weekLabel(e.from))} → ${escapeHtml(weekLabel(e.to))}</div>
             </div>
           </div>
@@ -2487,9 +2610,9 @@ function renderModal() {
       ctx.capacityMode = ab.capacityMode;
       ctx.capacityInput = (ab.capacityMode === 'manual' && ab.manualCapacity)
         ? ab.manualCapacity
-        : (ctx.measured.value != null ? ctx.measured.value : 120);
+        : (ctx.measured.value != null ? ctx.measured.value : DEFAULT_CAPACITY);
       // Session locks seeded from persisted pins; stale keys dropped.
-      ctx.locks = new Set(Object.keys(ab.pinned).filter(k => BOOK_PROGRESS[k]));
+      ctx.locks = new Set(Object.keys(ab.pinned).filter(k => BOOK_PROGRESS[k] && !isBookShelved(k)));
     }
     const abCapacity = abEffectiveCapacity(ctx);
     const abSource = ctx.capacityMode === 'manual' ? 'manual' : (ctx.measured.value != null ? 'measured' : 'default');
@@ -2500,7 +2623,7 @@ function renderModal() {
       ? `Manual${ctx.measured.value != null ? ` · <a href="#" id="ab-use-measured">use measured (${ctx.measured.value} pp/wk)</a>` : ''}`
       : (ctx.measured.value != null
         ? `Measured: median ${ctx.measured.value} pp/wk over your last ${ctx.measured.weeksUsed} active week${ctx.measured.weeksUsed === 1 ? '' : 's'} (×0.9)`
-        : `Default — insufficient history (fewer than 2 logged weeks). Edit to set your real pace.`);
+        : `Default ${DEFAULT_CAPACITY} pp/wk: fewer than 2 reading weeks in the last 6. Edit to set your real pace.`);
     const lowNote = (ctx.capacityMode !== 'manual' && ctx.measured.low)
       ? `<div class="form-help" style="color:var(--accent-warn);">Measured pace is very low — consider entering a manual number.</div>` : '';
 
@@ -2934,7 +3057,7 @@ function bind() {
       if (useMeasured) useMeasured.addEventListener('click', e => {
         e.preventDefault();
         ctx.capacityMode = 'auto';
-        ctx.capacityInput = (ctx.measured && ctx.measured.value != null) ? ctx.measured.value : 120;
+        ctx.capacityInput = (ctx.measured && ctx.measured.value != null) ? ctx.measured.value : DEFAULT_CAPACITY;
         render();
       });
       const abUndo = document.getElementById('ab-undo');

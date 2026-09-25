@@ -96,6 +96,16 @@ test('export never contains the token, and round-trips through import (keeping t
   assert.deepEqual(b.errors, []);
 });
 
+test('after a lapse, Rebalance prefills DEFAULT_CAPACITY (40), not 120, and says why', () => {
+  const h = load({ now: '2026-09-23T12:00:00', state: lapsedReader() });
+  assert.equal(h.json('getMeasuredCapacity()').value, null, 'the fixture has no recent reading weeks');
+  const html = h.run(`openModal('autobalance', {}); renderModal()`);
+  assert.equal(h.run('modalState.context.capacityInput'), 40);
+  assert.equal(h.run("abEffectiveCapacity({ capacityInput: '', measured: { value: null } })"), 40);
+  assert.ok(!html.includes('fewer than 2 logged weeks'), 'the old copy was false for a lapsed reader');
+  assert.ok(html.includes('Default 40 pp/wk'));
+});
+
 // A gist response carrying a drafts.json that tries to inject a book and a topic.
 function gistWith(stateObj) {
   return {

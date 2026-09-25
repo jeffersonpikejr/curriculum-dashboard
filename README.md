@@ -1,0 +1,46 @@
+# Personal Learning Curriculum — dashboard
+
+A static, zero-dependency tracker for a 14-month self-study curriculum: a weekly reading plan fitted to real capacity, a session log, a schedule audit trail, and optional GitHub Gist sync. Live at <https://jeffersonpikejr.github.io/curriculum-dashboard/>.
+
+Files: `index.html` (loader), `data.js` (the curriculum: calendar, books, topics), `app.js` (engine, rendering, state), `styles.css`. State lives in the browser's localStorage under `curriculum_v4_state`.
+
+## Run locally
+
+```bash
+python3 -m http.server 8642
+```
+
+Then open <http://localhost:8642>. In Claude Code, the preview config `curriculum-dashboard` (in `~/.claude/launch.json`) does the same.
+
+A localhost origin has its own storage, separate from the live site. Don't connect sync there unless you mean to write to the real gist.
+
+## Test
+
+```bash
+npm test            # node:test + node:vm, zero dependencies, under a second
+npm run test:todo   # the Session 2 acceptance contract (each test is a known, open defect)
+```
+
+Tests load the real `data.js` and `app.js` into a vm with a fixed clock (`tests/harness.js`). Fixtures are synthetic (`tests/fixtures.js`). This repo is public, so never commit real state as a fixture.
+
+Enable the pre-commit gate once per clone. It checks both files' syntax and runs the suite; any failure blocks the commit:
+
+```bash
+git config core.hooksPath .githooks
+```
+
+## Deploy
+
+Push to `main` and GitHub Pages redeploys in about a minute. Bump `APP_VERSION` at the top of `app.js` in the ship commit, then prove the new bytes are live:
+
+```bash
+curl -s "https://jeffersonpikejr.github.io/curriculum-dashboard/app.js?cb=$(date +%s)" | grep -o "APP_VERSION = '[^']*'"
+```
+
+After a hard refresh, the footer shows the same version.
+
+## Changelog
+
+- **v27** (2026-07-04): Focus-mode rebalancer, undo last rebalance, chronic-slip badge, gist conflict guard, dynamic week Gantt, stale-week banner (ROADMAP P2).
+- **v26** (2026-07-03): Autobalance. A capacity-fit rebalancer with preview and apply, a behind banner, and audit provenance (ROADMAP P1).
+- **v1–v25** (2026-05-18/19): Initial build sprint: timeline, This Week pacing, session log, gist sync, schedule audit log.

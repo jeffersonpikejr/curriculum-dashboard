@@ -1,0 +1,10 @@
+#!/bin/sh
+# Pre-commit gate: both sources must parse and the test suite must pass.
+# Enable once per clone:  git config core.hooksPath .githooks
+# A failure blocks the commit. Never append `|| true` here.
+set -eu
+# GUI git clients may not inherit a shell PATH that includes Homebrew's node.
+export PATH="/opt/homebrew/bin:/usr/local/bin:$PATH"
+node --check app.js
+node --check data.js
+node --test --test-reporter=dot tests/*.test.js

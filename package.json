@@ -1,0 +1,9 @@
+{
+  "name": "curriculum-dashboard",
+  "private": true,
+  "description": "Personal Learning Curriculum dashboard. Static site, zero dependencies.",
+  "scripts": {
+    "test": "node --test tests/*.test.js",
+    "test:todo": "node --test tests/todo/*.js"
+  }
+}

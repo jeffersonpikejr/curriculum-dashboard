@@ -945,108 +945,6 @@ function render() {
   }
 }
 
-// ── ACTIVITY ROLL (heuristic random selection) ──
-//
-// Scores each active book on four signals and weighted-random picks from
-// the top 3. Designed to feel like dice while still nudging toward
-// syntopic batching and weekly goal completion.
-function suggestRandomActivity() {
-  const activeBooks = Object.entries(BOOK_PROGRESS).filter(([k, b]) => {
-    if (isBookComplete(k)) return false;
-    const startWeek = getStartWeek(k);
-    const endWeek = getEndWeek(k);
-    if (!startWeek || !endWeek) return false;
-    try {
-      const [sm, sw] = startWeek.split('-W').map(Number);
-      const [em, ew] = endWeek.split('-W').map(Number);
-      if ([sm, sw, em, ew].some(isNaN)) return false;
-      const sIdx = sm * 4 + sw;
-      const cIdx = CURRENT_MONTH_IDX * 4 + CURRENT_WEEK_OF_MONTH;
-      // P3 #11: include overdue (cIdx > eIdx, not yet complete). Dropping
-      // the upper bound makes the dice eligible to surface a past-target
-      // book — appropriate, since unfinished overdue work is more urgent
-      // than fresh on-pace reading.
-      return cIdx >= sIdx;
-    } catch { return false; }
-  });
-
-  if (activeBooks.length === 0) return null;
-
-  const now = Date.now();
-  const HOUR = 60 * 60 * 1000;
-  const last4h = P.sessions.filter(s => now - s.ts < 4 * HOUR);
-  const last48h = P.sessions.filter(s => now - s.ts < 48 * HOUR);
-  // Most recent session within 48h — drives syntopic batching
-  const recent = last48h.length
-    ? last48h.reduce((a, b) => a.ts > b.ts ? a : b)
-    : null;
-  const recentBook = recent ? BOOK_PROGRESS[recent.bookKey] : null;
-  const recentTopic = recentBook ? recentBook.topic : null;
-
-  const scored = activeBooks.map(([k, b]) => {
-    let score = 0;
-    const reasons = [];
-
-    // Pacing math
-    const cur = getCurrentPage(k);
-    let weeklyTarget = 0;
-    let wkRem = 1;
-    try {
-      const [em, ew] = getEndWeek(k).split('-W').map(Number);
-      const endIdx = em * 4 + ew;
-      const curIdx = CURRENT_MONTH_IDX * 4 + CURRENT_WEEK_OF_MONTH;
-      wkRem = Math.max(1, endIdx - curIdx + 1);
-      weeklyTarget = Math.ceil(Math.max(0, b.totalPages - cur) / wkRem);
-    } catch {}
-
-    const pagesThisWeek = P.sessions
-      .filter(s => s.bookKey === k && (now - s.ts) < 7 * 24 * HOUR)
-      .reduce((sum, s) => sum + (s.pagesRead || 0), 0);
-    const gap = Math.max(0, weeklyTarget - pagesThisWeek);
-    const gapRatio = weeklyTarget > 0 ? Math.min(1, gap / weeklyTarget) : 0;
-
-    // 1. Weekly target deficit (0-50)
-    score += gapRatio * 50;
-    if (gap > 0) reasons.push(`${gap} pp short of weekly target (${weeklyTarget})`);
-    else if (weeklyTarget > 0 && pagesThisWeek > 0) reasons.push(`On pace this week`);
-
-    // 2. Syntopic batch — same topic as recent session (0 or 30)
-    if (recentTopic != null && b.topic === recentTopic && recent.bookKey !== k) {
-      score += 30;
-      const topic = T.find(t => t.id === b.topic);
-      reasons.push(`Syntopic batch — same topic as recent (#${b.topic}${topic ? ' ' + topic.title.split(' ')[0] : ''})`);
-    }
-
-    // 3. Schedule pressure (0-20) — closer deadline = higher
-    const pressureScore = Math.max(0, (8 - wkRem)) * 2.5;
-    score += pressureScore;
-    if (wkRem <= 2) reasons.push(`${wkRem} week${wkRem === 1 ? '' : 's'} to deadline`);
-
-    // 4. Recency penalty — read in last 4 hours (-20)
-    if (last4h.some(s => s.bookKey === k)) {
-      score -= 20;
-      reasons.push(`Just read — encouraging variety`);
-    }
-
-    // 5. Random jitter (0-15) — keeps dice feeling like dice
-    score += Math.random() * 15;
-
-    return { key: k, book: b, score, reasons, weeklyTarget, pagesThisWeek, gap, wkRem };
-  });
-
-  scored.sort((a, b) => b.score - a.score);
-
-  // Weighted random over top 3
-  const topN = scored.slice(0, Math.min(3, scored.length));
-  const totalScore = topN.reduce((s, x) => s + Math.max(1, x.score), 0);
-  let pick = Math.random() * totalScore;
-  for (const cand of topN) {
-    pick -= Math.max(1, cand.score);
-    if (pick <= 0) return cand;
-  }
-  return topN[topN.length - 1];
-}
-
 // ── THIS WEEK ──
 
 // P1 #1.2: the active-book predicate, extracted from renderThisWeek so the
@@ -1483,12 +1381,6 @@ function renderThisWeek() {
   }
 
   return `
-    <div class="dice-row">
-      <button class="dice-button" data-modal="roll" title="Roll for a study activity">
-        <span class="dice-face">🎲</span>
-        <span class="dice-text"><span class="desktop-only">Roll for activity</span><span class="mobile-only">Roll activity</span></span>
-      </button>
-    </div>
     ${suggestion ? `
       <div class="suggestion-card">
         <div class="suggestion-label">▶ Read Now</div>
@@ -2555,65 +2447,6 @@ function renderModal() {
       <button class="btn" onclick="closeModal()">Cancel</button>
       <button class="btn btn-primary" id="save-session">Save Session</button>
     `;
-  } else if (type === 'roll') {
-    title = '🎲 Activity Roll';
-    // Cache the roll in modal context so re-render doesn't re-pick on every keystroke
-    if (!modalState.context || !modalState.context.rolled) {
-      modalState.context = { ...modalState.context, rolled: suggestRandomActivity() };
-    }
-    const rolled = modalState.context.rolled;
-    if (!rolled) {
-      body = `
-        <div style="padding:30px 20px;text-align:center;color:var(--text-muted);">
-          No active books to roll for right now. Check the Timeline tab or add books via <code style="font-family:'DM Mono',monospace;background:var(--bg-card);padding:2px 6px;border-radius:3px;">data.js</code>.
-        </div>
-      `;
-      footer = `<button class="btn" onclick="closeModal()">Close</button>`;
-    } else {
-      const topic = T.find(t => t.id === rolled.book.topic);
-      const topicColor = topic ? topic.color : 'var(--text-secondary)';
-      body = `
-        <div class="roll-pick" style="border-left:3px solid ${topicColor};">
-          <div class="roll-pick-eyebrow">The dice picked</div>
-          <div class="roll-pick-title">${escapeHtml(rolled.book.title)}</div>
-          <div class="roll-pick-meta">
-            <span style="color:${topicColor};">#${rolled.book.topic} · ${escapeHtml(topic ? topic.title : '')}</span>
-            · Continue from <strong>p.${getCurrentPage(rolled.key) + 1}</strong>
-          </div>
-        </div>
-        <div class="roll-reasons">
-          <div class="roll-reasons-label">Why this one</div>
-          <ul>
-            ${rolled.reasons.slice(0, 4).map(r => `<li>${escapeHtml(r)}</li>`).join('') || '<li>Stochastic pick from your active books</li>'}
-          </ul>
-        </div>
-        <div style="text-align:center;margin:10px 0 14px;">
-          <button class="btn btn-small" id="roll-again">🎲 Re-roll</button>
-        </div>
-        <div style="border-top:1px solid var(--border);padding-top:14px;">
-          <div class="form-row">
-            <div class="form-group">
-              <label class="form-label">Pages Read</label>
-              <input type="number" class="form-input" id="roll-pages" min="0" placeholder="0">
-              <div class="form-help">Target: ${rolled.weeklyTarget} pp/wk</div>
-            </div>
-            <div class="form-group">
-              <label class="form-label">Duration (min)</label>
-              <input type="number" class="form-input" id="roll-duration" min="0" placeholder="${timerState.elapsedSec ? Math.round(timerState.elapsedSec/60) : ''}">
-              ${timerState.elapsedSec ? `<div class="form-help">From timer (${Math.round(timerState.elapsedSec/60)} min)</div>` : '<div class="form-help">Optional</div>'}
-            </div>
-          </div>
-          <div class="form-group">
-            <label class="form-label">Notes</label>
-            <textarea class="form-textarea" id="roll-notes" placeholder="Key insight, what to revisit, atomic note seed..."></textarea>
-          </div>
-        </div>
-      `;
-      footer = `
-        <button class="btn" onclick="closeModal()">Cancel</button>
-        <button class="btn btn-primary" id="roll-save" data-book="${rolled.key}">Save Session</button>
-      `;
-    }
   } else if (type === 'leverage') {
     title = 'Leverage Log Entry';
     body = `
@@ -3119,51 +2952,6 @@ function bind() {
           const dateLabel = (sessionDate && sessionDate !== todayIso()) ? ` (${sessionDate})` : '';
           toast(pages ? `+${pages} pages logged${dateLabel}` : `Session logged${dateLabel}`);
         } catch (e) { console.error('save session error:', e); toast('Save failed', true); }
-      });
-    }
-
-    // Roll modal: re-roll and save
-    const rollAgain = document.getElementById('roll-again');
-    if (rollAgain) {
-      rollAgain.addEventListener('click', () => {
-        if (modalState && modalState.context) {
-          // Force a new pick by clearing cached roll
-          modalState.context.rolled = suggestRandomActivity();
-        }
-        render();
-      });
-    }
-    const rollSave = document.getElementById('roll-save');
-    if (rollSave) {
-      rollSave.addEventListener('click', () => {
-        try {
-          const book = rollSave.dataset.book;
-          const pagesEl = document.getElementById('roll-pages');
-          const durationEl = document.getElementById('roll-duration');
-          const notesEl = document.getElementById('roll-notes');
-          if (!pagesEl || !durationEl || !notesEl) { toast('Form error', true); return; }
-          const pages = pagesEl.value;
-          const duration = durationEl.value;
-          const notes = notesEl.value;
-          if (!pages && !duration && !notes.trim()) {
-            toast('Enter pages, duration, or notes', true);
-            return;
-          }
-          const pageNum = +pages;
-          if (pages && (isNaN(pageNum) || pageNum < 0 || pageNum > 5000)) {
-            toast('Pages must be 0–5000', true); return;
-          }
-          const durNum = +duration;
-          if (duration && (isNaN(durNum) || durNum < 0 || durNum > 1440)) {
-            toast('Duration must be 0–1440 min', true); return;
-          }
-          logSession(book, pages || 0, duration || 0, notes);
-          if (timerState.elapsedSec && Math.abs(+duration - Math.round(timerState.elapsedSec/60)) < 1) {
-            resetTimer();
-          }
-          closeModal();
-          toast(pages ? `🎲 +${pages} pages logged` : '🎲 Session logged');
-        } catch (e) { console.error('roll save error:', e); toast('Save failed', true); }
       });
     }
 

@@ -173,10 +173,6 @@ body.mobile-active .deliverable-check { font-size: 12px; min-height: 32px; paddi
 body.mobile-active .deliverable-check input[type="checkbox"] { width: 18px; height: 18px; }
 body.mobile-active .deliverable-check input[type="checkbox"]:checked::after { top: 0; left: 3px; font-size: 14px; }
 
-/* Dice — full-width primary action */
-body.mobile-active .dice-row { justify-content: stretch; }
-body.mobile-active .dice-button { width: 100%; justify-content: center; min-height: 44px; font-size: 12px; padding: 10px; }
-
 /* Timer display — bigger for one-glance read */
 body.mobile-active .timer-display { font-size: 32px; padding: 20px; }
 
@@ -694,78 +690,6 @@ input[type="range"] { width: 80px; accent-color: var(--text-muted); height: 3px;
 
 /* Edit button on book progress */
 .rp-actions { display: flex; gap: 6px; margin-top: 8px; }
-
-/* Dice / activity-roll */
-.dice-row {
-  display: flex; justify-content: flex-end;
-  margin-bottom: 10px;
-}
-.dice-button {
-  display: inline-flex; align-items: center; gap: 8px;
-  padding: 8px 14px; border-radius: 6px;
-  background: var(--bg-surface);
-  border: 1px solid var(--border);
-  color: var(--text-secondary); cursor: pointer;
-  font-family: 'DM Mono', monospace; font-size: 11px;
-  font-weight: 500; letter-spacing: 0.04em;
-  transition: all 0.15s;
-}
-.dice-button:hover {
-  border-color: var(--accent-good);
-  color: var(--accent-good);
-  background: var(--bg-hover);
-  transform: translateY(-1px);
-}
-.dice-button:active { transform: translateY(0); }
-.dice-face {
-  font-size: 18px; line-height: 1;
-  display: inline-block;
-  transition: transform 0.25s;
-}
-.dice-button:hover .dice-face { transform: rotate(15deg); }
-.dice-text { letter-spacing: 0.06em; }
-
-/* Roll modal pick display */
-.roll-pick {
-  padding: 12px 14px; background: var(--bg-card);
-  border-radius: 6px; margin-bottom: 12px;
-  border-left: 3px solid var(--accent-good);
-}
-.roll-pick-eyebrow {
-  font-size: 9px; font-family: 'DM Mono', monospace;
-  color: var(--text-muted); text-transform: uppercase;
-  letter-spacing: 0.1em; margin-bottom: 4px;
-}
-.roll-pick-title {
-  font-size: 15px; font-weight: 600; margin-bottom: 4px;
-  color: var(--text-primary);
-}
-.roll-pick-meta {
-  font-size: 11px; color: var(--text-secondary);
-  font-family: 'DM Mono', monospace;
-}
-.roll-reasons {
-  padding: 10px 12px; background: var(--bg-card);
-  border-radius: 5px; margin-bottom: 10px;
-}
-.roll-reasons-label {
-  font-size: 9px; font-family: 'DM Mono', monospace;
-  color: var(--text-muted); text-transform: uppercase;
-  letter-spacing: 0.08em; margin-bottom: 6px;
-}
-.roll-reasons ul {
-  list-style: none; padding: 0; margin: 0;
-}
-.roll-reasons li {
-  font-size: 11px; color: var(--text-secondary);
-  padding: 3px 0; padding-left: 16px;
-  position: relative; line-height: 1.4;
-}
-.roll-reasons li::before {
-  content: '·';
-  position: absolute; left: 4px; color: var(--accent-good);
-  font-weight: 700;
-}
 
 /* ════════════════════════════════════════════════════════════
    RESPONSIVE COPY UTILITIES

@@ -31,6 +31,14 @@ test('removed: Add Resource → drafts → patch pipeline', () => {
   });
 });
 
+test('removed: dice / Activity Roll', () => {
+  assertRemoved('dice', {
+    identifiers: ['suggestRandomActivity', 'rollAgain', 'rollSave'],
+    strings: ["type === 'roll'", 'data-modal="roll"', 'roll-save', 'roll-again'],
+    css: ['.dice-', '.roll-pick', '.roll-reasons'],
+  });
+});
+
 // A gist response carrying a drafts.json that tries to inject a book and a topic.
 function gistWith(stateObj) {
   return {

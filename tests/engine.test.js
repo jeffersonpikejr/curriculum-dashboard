@@ -11,7 +11,7 @@ const DATES = ['2026-05-01T09:00', '2026-07-04T12:00', '2026-09-23T12:00', '2026
 const CAPS = [10, 25, 48, 80, 120, 200, 400];
 
 // Every modal type the app can open. Shrinks as features are removed.
-const MODALS = ['log-session', 'roll', 'leverage', 'edit-book', 'timer', 'data', 'sync', 'add-resource', 'patch', 'autobalance'];
+const MODALS = ['log-session', 'roll', 'leverage', 'edit-book', 'timer', 'data', 'sync', 'autobalance'];
 
 test('week math: weekIdx/idxToWeekKey round-trip over the horizon', () => {
   const { run } = load();

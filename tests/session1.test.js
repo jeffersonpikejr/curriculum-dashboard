@@ -1,0 +1,74 @@
+// v28 (council P1 Session 1): removals, compatibility with v27 devices, and
+// the pulled-forward fixes.
+'use strict';
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('fs'), path = require('path');
+const { load, REPO } = require('./harness');
+const { lapsedReader } = require('./fixtures');
+
+const APP = fs.readFileSync(path.join(REPO, 'app.js'), 'utf8');
+const CSS = fs.readFileSync(path.join(REPO, 'styles.css'), 'utf8');
+
+// The harness never runs bind() handlers, so a leftover reference inside an
+// event handler would pass every behavioral test. Removed features are
+// therefore also checked at the source level.
+function assertRemoved(feature, { identifiers = [], strings = [], css = [] }) {
+  for (const id of identifiers) {
+    assert.ok(!new RegExp(`\\b${id}\\b`).test(APP), `${feature}: app.js still references ${id}`);
+  }
+  for (const s of strings) assert.ok(!APP.includes(s), `${feature}: app.js still contains ${JSON.stringify(s)}`);
+  for (const c of css) assert.ok(!CSS.includes(c), `${feature}: styles.css still contains ${c}`);
+}
+
+test('removed: Add Resource → drafts → patch pipeline', () => {
+  assertRemoved('drafts', {
+    identifiers: ['draftEntries', 'DRAFTS_KEY', 'saveDrafts', 'loadDrafts', 'clearAllDrafts', 'removeDraft',
+      'addDraftBook', 'addDraftTopic', 'nextFreeTopicId', 'generatePatch', 'draftsPayload', 'applyDraftsPayload',
+      'MEDIA_TYPES', 'getMediaType', 'dateToWeekKey', 'weekKeyToLabel', 'weekKeyToDate'],
+    strings: ['add-resource', "type === 'patch'", 'drafts.json', 'curriculum_v4_drafts'],
+    css: ['.draft-banner', '.media-pill', '.always-show'],
+  });
+});
+
+// A gist response carrying a drafts.json that tries to inject a book and a topic.
+function gistWith(stateObj) {
+  return {
+    id: 'g', updated_at: '2026-09-24T12:00:00Z',
+    files: {
+      'state.json': { content: JSON.stringify(stateObj) },
+      'drafts.json': { content: JSON.stringify({
+        entries: [{ kind: 'book', key: 'evil' }, { kind: 'topic', key: 99 }],
+        books: { evil: { title: '<img src=x onerror=alert(1)>', totalPages: 10, currentPage: 0, startWeek: '0-W1', endWeek: '1-W1', topic: 99 } },
+        topics: [{ id: 99, title: '<svg onload=alert(1)>', color: 'red', subs: [] }],
+      }) },
+    },
+  };
+}
+
+test('compat: a pulled gist that still carries drafts.json (v27 devices push it) injects nothing', async () => {
+  const h = load({ state: { ...lapsedReader(), sync: { token: 'ghp_TEST', gistId: 'g', lastKnownUpdatedAt: null } } });
+  const booksBefore = h.run('Object.keys(BOOK_PROGRESS).length');
+  const topicsBefore = h.run('T.length');
+  h.setFetch(async () => ({ ok: true, status: 200, json: async () => gistWith(lapsedReader()) }));
+  await h.run('pullFromGist()');
+  assert.equal(h.run('Object.keys(BOOK_PROGRESS).length'), booksBefore);
+  assert.equal(h.run('T.length'), topicsBefore);
+  assert.equal(h.run("'evil' in BOOK_PROGRESS"), false);
+  assert.equal(h.run('P.sessions.length'), lapsedReader().sessions.length, 'state.json still applies');
+  assert.deepEqual(h.errors, []);
+});
+
+test('push sends only state.json, and never the token', async () => {
+  const token = 'ghp_SECRET_TOKEN_VALUE';
+  const h = load({ state: { ...lapsedReader(), sync: { token, gistId: 'g', lastKnownUpdatedAt: '2026-09-24T12:00:00Z' } } });
+  const patches = [];
+  h.setFetch(async (url, opts = {}) => {
+    if (opts.method === 'PATCH') patches.push(JSON.parse(opts.body));
+    return { ok: true, status: 200, json: async () => ({ id: 'g', updated_at: '2026-09-24T12:00:00Z', files: {} }) };
+  });
+  await h.run('pushToGist()');
+  assert.equal(patches.length, 1, 'expected exactly one PATCH');
+  assert.deepEqual(Object.keys(patches[0].files), ['state.json']);
+  assert.ok(!JSON.stringify(patches[0]).includes(token), 'the PATCH body must never carry the token');
+});

@@ -70,6 +70,7 @@ const DEFAULT_PERSISTENT = {
   bookEndOverrides: {},
   bookCompleted: {},
   bookShelved: {},        // v28 Now & Shelf: {bookKey: true} = out of the plan, no deadline
+  pageBeforeDone: {},     // v29: {bookKey: page} = the page a book was on when Mark Done overwrote it; Reopen restores it
   deliverablesDone: {},
   sessions: [],
   leverageLog: [],   // legacy: UI removed in v28; kept so older devices and the gist round-trip it
@@ -117,6 +118,7 @@ function normalizePersistent(merged) {
   if (!merged.bookCompleted || typeof merged.bookCompleted !== 'object') merged.bookCompleted = {};
   // Rejects arrays too: keys set on an array vanish when it is saved as JSON.
   if (!merged.bookShelved || typeof merged.bookShelved !== 'object' || Array.isArray(merged.bookShelved)) merged.bookShelved = {};
+  if (!merged.pageBeforeDone || typeof merged.pageBeforeDone !== 'object' || Array.isArray(merged.pageBeforeDone)) merged.pageBeforeDone = {};
   if (!merged.deliverablesDone || typeof merged.deliverablesDone !== 'object') merged.deliverablesDone = {};
   if (!Array.isArray(merged.sessions)) merged.sessions = [];
   if (!Array.isArray(merged.leverageLog)) merged.leverageLog = [];
@@ -336,6 +338,40 @@ function isBookComplete(bookKey) {
   return P.bookCompleted[bookKey] === true;
 }
 
+// v29: Mark Done asks first and remembers the page it overwrites, so Reopen
+// can give it back. Returns false when the user declines. One save.
+function markBookDone(bookKey) {
+  const book = BOOK_PROGRESS[bookKey];
+  if (!book) return false;
+  const total = book.totalPages;
+  if (!confirm(`Mark "${book.title}" done? Progress jumps to ${total}/${total} pp.`)) return false;
+  const cur = getCurrentPage(bookKey);
+  if (cur < total) P.pageBeforeDone[bookKey] = cur;
+  P.bookCompleted[bookKey] = true;
+  P.bookProgress[bookKey] = total;
+  savePersistent();
+  return true;
+}
+
+// Reopen: clear the flag and restore the stashed page. Returns that page, or
+// null when there is no usable stash (books completed before v29, or finished
+// by reading to the last page), in which case the page is left as it is.
+function reopenBook(bookKey) {
+  delete P.bookCompleted[bookKey];
+  const book = BOOK_PROGRESS[bookKey];
+  const stash = P.pageBeforeDone[bookKey];
+  delete P.pageBeforeDone[bookKey];
+  let restored = null;
+  if (book && typeof stash === 'number' && isFinite(stash) && stash >= 0 && stash < book.totalPages) {
+    // Write-or-delete, as in save-edit: no override when it equals the default.
+    if (stash === book.currentPage) delete P.bookProgress[bookKey];
+    else P.bookProgress[bookKey] = stash;
+    restored = stash;
+  }
+  savePersistent();
+  return restored;
+}
+
 // ── NOW & SHELF (v28, council P1-3) ──
 // The right-size tool. A shelved book leaves the plan entirely: no deadline,
 // no weekly demand, no overdue, no solver lane, no timeline overlay. It stays
@@ -492,6 +528,7 @@ function logSession(bookKey, pagesRead, durationMin, notes, isoDate) {
     P.bookProgress[safeBookKey] = newPage;
     if (newPage >= total) {
       P.bookCompleted[safeBookKey] = true;
+      delete P.pageBeforeDone[safeBookKey]; // finished by reading: nothing to give back
     }
   }
   savePersistent();
@@ -2977,9 +3014,7 @@ function bind() {
         const k = el.dataset.markComplete;
         const book = BOOK_PROGRESS[k];
         if (!book) { toast('Book not found', true); return; }
-        P.bookCompleted[k] = true;
-        P.bookProgress[k] = book.totalPages;
-        savePersistent();
+        if (!markBookDone(k)) return;
         toast(`${book.title} marked complete`);
         render();
       });
@@ -2988,9 +3023,9 @@ function bind() {
       el.addEventListener('click', e => {
         e.stopPropagation();
         const k = el.dataset.markIncomplete;
-        delete P.bookCompleted[k];
-        savePersistent();
-        if (isBookShelved(k)) toast('Reopened: back on the Shelf');
+        const page = reopenBook(k);
+        if (page !== null) toast(`Reopened at p.${page}${isBookShelved(k) ? ' · back on the Shelf' : ''}`);
+        else if (isBookShelved(k)) toast('Reopened: back on the Shelf');
         render();
       });
     });
@@ -3176,7 +3211,7 @@ function bind() {
           // ROADMAP 4.6: write the page only when it changed. An unconditional
           // write stored an override that masked later data.js edits.
           const prevPage = getCurrentPage(k);
-          if (newPage !== prevPage) P.bookProgress[k] = newPage;
+          if (newPage !== prevPage) { P.bookProgress[k] = newPage; delete P.pageBeforeDone[k]; }
           // v29: a page increase is reading. Push one session directly; not
           // logSession, which would add the pages to the book a second time.
           // Dated like a Log Session default: the viewing date clamped to

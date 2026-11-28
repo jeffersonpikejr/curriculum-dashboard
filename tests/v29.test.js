@@ -283,3 +283,81 @@ test('Read Now: no card when nothing is active', () => {
   assert.equal(h.json('getReadNowSuggestion()'), null);
   assert.ok(!h.run('renderThisWeek()').includes('suggestion-card'));
 });
+
+// ── Fix 4: Mark Done asks first, and Reopen gives the page back ──
+
+test('Mark Done asks first; declining changes nothing', () => {
+  const h = load({ state: lapsedReader() });
+  const asked = [];
+  h.ctx.confirm = msg => { asked.push(msg); return false; };
+  const before = h.storage.curriculum_v4_state;
+  assert.equal(h.run("markBookDone('make-it-stick')"), false);
+  const total = h.run("BOOK_PROGRESS['make-it-stick'].totalPages");
+  assert.deepEqual(asked, [`Mark "${title(h, 'make-it-stick')}" done? Progress jumps to ${total}/${total} pp.`]);
+  assert.equal(h.run("isBookComplete('make-it-stick')"), false);
+  assert.equal(h.run("getCurrentPage('make-it-stick')"), 50);
+  assert.equal(h.storage.curriculum_v4_state, before);
+});
+
+test('Mark Done then Reopen restores the page and clears the stash, one save each', () => {
+  const h = load({ state: lapsedReader() });
+  const total = h.run("BOOK_PROGRESS['make-it-stick'].totalPages");
+  let w = h.writes();
+  assert.equal(h.run("markBookDone('make-it-stick')"), true);
+  assert.equal(h.writes() - w, 1);
+  assert.equal(h.run("isBookComplete('make-it-stick')"), true);
+  assert.equal(h.run("getCurrentPage('make-it-stick')"), total);
+  assert.deepEqual(h.json('P.pageBeforeDone'), { 'make-it-stick': 50 });
+  assert.deepEqual(h.json('statePayload().pageBeforeDone'), { 'make-it-stick': 50 }, 'the stash syncs, so another device can reopen');
+  const reloaded = load({ state: h.storage.curriculum_v4_state });
+  w = reloaded.writes();
+  assert.equal(reloaded.run("reopenBook('make-it-stick')"), 50);
+  assert.equal(reloaded.writes() - w, 1);
+  assert.equal(reloaded.run("isBookComplete('make-it-stick')"), false);
+  assert.equal(reloaded.run("getCurrentPage('make-it-stick')"), 50);
+  assert.deepEqual(reloaded.json('P.pageBeforeDone'), {});
+});
+
+test('Reopen without a stash behaves as before v29: the flag clears and the page stays', () => {
+  const h = load({ state: lapsedReader() }); // outlive-cardio: completed, page 80, no stash
+  assert.equal(h.run("reopenBook('outlive-cardio')"), null);
+  assert.equal(h.run("isBookComplete('outlive-cardio')"), false);
+  assert.equal(h.run("getCurrentPage('outlive-cardio')"), 80);
+});
+
+test('finishing a book by logging to its last page stashes nothing, and clears a stale stash', () => {
+  const h = load({ state: lapsedReader() });
+  h.run("logSession('make-it-stick', 5000, 0, '', '2026-09-23')");
+  assert.equal(h.run("isBookComplete('make-it-stick')"), true);
+  assert.deepEqual(h.json('P.pageBeforeDone'), {});
+  const s = load({ state: { ...lapsedReader(), pageBeforeDone: { friedman: 10 } } });
+  s.run("logSession('friedman', 5000, 0, '', '2026-09-23')");
+  assert.deepEqual(s.json('P.pageBeforeDone'), {});
+  assert.equal(s.run("reopenBook('friedman')"), null);
+});
+
+test('pageBeforeDone: malformed values in stored, imported and pulled state normalize to {}', async () => {
+  for (const bad of [null, 'x', 7, [], [3]]) {
+    const h = load({ state: { pageBeforeDone: bad } });
+    assert.deepEqual(h.json('P.pageBeforeDone'), {}, `stored ${JSON.stringify(bad)}`);
+    const i = load({ state: defaults() });
+    i.run(`importState({ text: ${JSON.stringify(JSON.stringify({ ...lapsedReader(), pageBeforeDone: bad }))} })`);
+    assert.deepEqual(i.json('P.pageBeforeDone'), {}, `imported ${JSON.stringify(bad)}`);
+    assert.doesNotThrow(() => i.run("markBookDone('make-it-stick'); reopenBook('make-it-stick')"));
+  }
+  const p = load({ state: { sync: { token: 't', gistId: 'g', lastKnownUpdatedAt: null } } });
+  p.setFetch(async () => ({ ok: true, status: 200, json: async () => ({ id: 'g', updated_at: '2026-09-24T00:00:00Z', files: { 'state.json': { content: JSON.stringify({ ...lapsedReader(), pageBeforeDone: 'oops' }) } } }) }));
+  await p.run('pullFromGist()');
+  assert.deepEqual(p.json('P.pageBeforeDone'), {}, 'pulled');
+  const old = load({ state: lapsedReader() });
+  assert.deepEqual(old.json('P.pageBeforeDone'), {}, 'pre-v29 state gains the map');
+});
+
+test('Reopen ignores an out-of-range or non-numeric stashed page', () => {
+  for (const bad of ['12', -3, 99999]) {
+    const h = load({ state: { ...lapsedReader(), pageBeforeDone: { 'outlive-cardio': bad } } });
+    assert.equal(h.run("reopenBook('outlive-cardio')"), null, JSON.stringify(bad));
+    assert.equal(h.run("getCurrentPage('outlive-cardio')"), 80);
+    assert.deepEqual(h.json('P.pageBeforeDone'), {});
+  }
+});

@@ -1026,6 +1026,36 @@ function getWeeklyDemand() {
   return { total, perBook };
 }
 
+// v29: the Read Now card. Picks the book actually being read, not the one
+// with the biggest gap (an overdue book's weeks-remaining floors at 1, so its
+// gap is every page left and it always won). Order, among active books:
+//   1. most recent session in the last 14 days
+//   2. else the non-overdue book with the nearest end week
+//   3. else the overdue book with the fewest pages left
+// The aim is the plan's rate for that book capped at one focus lane, so it is
+// always doable. getWeeklyDemand() itself is untouched: splitting rate from
+// backlog is Session 2 (P1-5). Returns null when nothing is active.
+function getReadNowSuggestion() {
+  const active = getActiveBookEntries();
+  if (!active.length) return null;
+  const cIdx = CURRENT_MONTH_IDX * 4 + CURRENT_WEEK_OF_MONTH;
+  const left = k => Math.max(0, (BOOK_PROGRESS[k].totalPages || 0) - getCurrentPage(k));
+  const lastTs = {};
+  getSessionsInRange(14).forEach(s => {
+    if (s && typeof s.ts === 'number' && s.ts > (lastTs[s.bookKey] || 0)) lastTs[s.bookKey] = s.ts;
+  });
+  const by = fn => (a, b) => fn(a[0]) - fn(b[0]) || left(a[0]) - left(b[0]) || (a[0] < b[0] ? -1 : 1);
+  const recent = active.filter(([k]) => lastTs[k]).sort(by(k => -lastTs[k]));
+  const onTime = active.filter(([k]) => weekIdx(getEndWeek(k)) >= cIdx).sort(by(k => weekIdx(getEndWeek(k))));
+  const [key, book] = recent[0] || onTime[0] || [...active].sort(by(left))[0];
+  const planRate = getWeeklyDemand().perBook[key] || 0;
+  const lane = readingLanePace();
+  const logged = getSessionsInRange(7)
+    .filter(s => s.bookKey === key)
+    .reduce((sum, s) => sum + (+s.pagesRead || 0), 0);
+  return { key, book, currentPage: getCurrentPage(key), aim: Math.min(planRate, lane), planRate, lane, logged };
+}
+
 // ── AUTOBALANCE SOLVER — FOCUS MODE (P2 #2.3) ──
 // Pure and deterministic: no Date.now(), no randomness, no writes.
 //
@@ -1401,55 +1431,8 @@ function renderThisWeek() {
     .filter(k => (weekIdx(getStartWeek(k)) || 0) > curIdxNow)
     .sort((a, b) => weekIdx(getStartWeek(a)) - weekIdx(getStartWeek(b)))[0];
 
-  // Suggestion — uses the SAME per-week target metric as the book progress card
-  // for consistency. Books with no remaining-page deficit show "on pace" rather
-  // than picking a "behind" book.
-  let suggestion = null;
-  let mostBehindWeeklyGap = 0;
-  activeBooks.forEach(([k,b]) => {
-    const cur = getCurrentPage(k);
-    const startWeek = getStartWeek(k);
-    const endWeek = getEndWeek(k);
-    try {
-      const [em,ew] = endWeek.split('-W').map(Number);
-      const [sm,sw] = startWeek.split('-W').map(Number);
-      if ([em,ew,sm,sw].some(isNaN)) return;
-      const endIdx = em * 4 + ew;
-      const startIdx = sm * 4 + sw;
-      const curIdx = CURRENT_MONTH_IDX * 4 + CURRENT_WEEK_OF_MONTH;
-      if (curIdx < startIdx) return; // not started yet
-      const remaining = Math.max(0, b.totalPages - cur);
-      const weeksRemaining = Math.max(1, endIdx - curIdx + 1);
-      const pagesPerWeek = Math.ceil(remaining / weeksRemaining);
-      // Pages logged this week for THIS book
-      const pagesThisWeekForBook = getSessionsInRange(7)
-        .filter(s => s.bookKey === k)
-        .reduce((sum,s) => sum + (s.pagesRead || 0), 0);
-      const weeklyGap = Math.max(0, pagesPerWeek - pagesThisWeekForBook);
-      if (weeklyGap > mostBehindWeeklyGap) {
-        mostBehindWeeklyGap = weeklyGap;
-        suggestion = { key: k, book: b, currentPage: cur, pagesPerWeek, pagesThisWeekForBook, weeklyGap };
-      }
-    } catch {}
-  });
-  if (!suggestion && activeBooks.length > 0) {
-    // No deficit — suggest the book with most pages remaining
-    const best = activeBooks.reduce((bestEntry, curr) => {
-      const remCur = curr[1].totalPages - getCurrentPage(curr[0]);
-      const remBest = bestEntry[1].totalPages - getCurrentPage(bestEntry[0]);
-      return remCur > remBest ? curr : bestEntry;
-    });
-    const [k,b] = best;
-    const cur = getCurrentPage(k);
-    try {
-      const [em,ew] = getEndWeek(k).split('-W').map(Number);
-      const endIdx = em*4+ew;
-      const curIdx = CURRENT_MONTH_IDX*4+CURRENT_WEEK_OF_MONTH;
-      const weeksRemaining = Math.max(1, endIdx - curIdx + 1);
-      const pagesPerWeek = Math.ceil(Math.max(0, b.totalPages - cur) / weeksRemaining);
-      suggestion = { key: k, book: b, currentPage: cur, pagesPerWeek, pagesThisWeekForBook: 0, weeklyGap: 0 };
-    } catch {}
-  }
+  // v29: Read Now names the book actually being read (see getReadNowSuggestion).
+  const suggestion = getReadNowSuggestion();
 
   return `
     ${suggestion ? `
@@ -1457,7 +1440,8 @@ function renderThisWeek() {
         <div class="suggestion-label">▶ Read Now</div>
         <div class="suggestion-title">${escapeHtml(suggestion.book.title)} — p.${suggestion.currentPage + 1}</div>
         <div class="suggestion-detail">
-          <span class="desktop-only">Weekly target: </span><span class="mobile-only">Target: </span><strong>${suggestion.pagesPerWeek} pp</strong>${suggestion.pagesThisWeekForBook > 0 ? ` · <span class="desktop-only">logged this week: </span><span class="mobile-only">done: </span>${suggestion.pagesThisWeekForBook} pp` : ''}${suggestion.weeklyGap > 0 ? ` · <span style="color:var(--accent-warn);">${suggestion.weeklyGap} pp short</span>` : ' · on pace'}
+          Aim <strong>~${suggestion.aim} pp</strong> this week · logged ${suggestion.logged}${suggestion.logged >= suggestion.aim ? ' · on pace' : ` · <span style="color:var(--accent-warn);">${suggestion.aim - suggestion.logged} pp to go</span>`}
+          ${suggestion.planRate > suggestion.lane ? `<div style="font-size:10px;color:var(--text-muted);margin-top:3px;">Plan asks ${suggestion.planRate} pp/wk for this book. Rebalance or Shelve to fix it.</div>` : ''}
         </div>
         <button class="btn btn-primary btn-small" data-modal="log-session" data-book="${suggestion.key}"><span class="desktop-only">+ Log Session for This</span><span class="mobile-only">+ Log This</span></button>
       </div>

@@ -194,3 +194,92 @@ test('Edit (ROADMAP 4.6): saving an unchanged page writes no bookProgress overri
   assert.equal(h.run("Object.prototype.hasOwnProperty.call(P.bookProgress, 'friedman')"), false);
   assert.equal(h.run('P.sessions.length'), 0);
 });
+
+// ── Fix 3: Read Now names the book actually being read ──
+
+const title = (h, k) => h.run(`BOOK_PROGRESS[${JSON.stringify(k)}].title`);
+const cardTitle = html => (/suggestion-title">([^<]*)/.exec(html) || [])[1] || '';
+
+test('Read Now: names the recently logged book, not the bigger overdue one', () => {
+  const state = lapsedReader();
+  state.sessions.push({ ts: noon('2026-09-15'), bookKey: 'make-it-stick', pagesRead: 12, durationMin: 0, notes: '' });
+  const h = load({ state });
+  const overdue = h.json('getActiveBookEntries().map(e => e[0]).filter(k => weekIdx(getEndWeek(k)) < 20)');
+  const left = k => h.run(`BOOK_PROGRESS[${JSON.stringify(k)}].totalPages - getCurrentPage(${JSON.stringify(k)})`);
+  assert.ok(overdue.some(k => left(k) > left('make-it-stick')), 'fixture: a bigger book is overdue');
+  assert.equal(h.json('getReadNowSuggestion()').key, 'make-it-stick');
+  const html = h.run('renderThisWeek()');
+  assert.ok(cardTitle(html).includes(title(h, 'make-it-stick')));
+  assert.match(html, /Aim <strong>~\d+ pp<\/strong> this week · logged 0/, 'the Sep 15 pages are older than 7 days');
+});
+
+test('Read Now: with nothing logged lately, the non-overdue book with the nearest end week wins', () => {
+  const h = load({ state: lapsedReader() }); // last session: Jul 6
+  const want = h.json(`getActiveBookEntries().map(e => e[0]).filter(k => weekIdx(getEndWeek(k)) >= 20)
+    .sort((a, b) => weekIdx(getEndWeek(a)) - weekIdx(getEndWeek(b)))`)[0];
+  assert.ok(want, 'fixture has a non-overdue active book');
+  assert.equal(h.json('getReadNowSuggestion()').key, want);
+});
+
+test('Read Now: when every active book is overdue, the one with the fewest pages left wins', () => {
+  const h = load({ state: lapsedReader() });
+  h.run('shelveBooks(getActiveBookEntries().map(e => e[0]).filter(k => weekIdx(getEndWeek(k)) >= 20))');
+  const active = h.json('getActiveBookEntries().map(e => e[0])');
+  assert.ok(active.length >= 2, 'fixture leaves at least two overdue books');
+  const left = k => h.run(`BOOK_PROGRESS[${JSON.stringify(k)}].totalPages - getCurrentPage(${JSON.stringify(k)})`);
+  const want = [...active].sort((a, b) => left(a) - left(b))[0];
+  assert.equal(h.json('getReadNowSuggestion()').key, want);
+});
+
+test('Read Now: a plan rate above the lane adds the muted Rebalance-or-Shelve line, and only then', () => {
+  const line = /Plan asks (\d+) pp\/wk for this book\. Rebalance or Shelve to fix it\./;
+  for (const cap of [10, 300]) {
+    const state = lapsedReader();
+    state.autobalance.capacityMode = 'manual';
+    state.autobalance.manualCapacity = cap;
+    const h = load({ state });
+    const s = h.json('getReadNowSuggestion()');
+    const m = line.exec(h.run('renderThisWeek()'));
+    assert.equal(!!m, s.planRate > s.lane, `capacity ${cap}`);
+    if (m) assert.equal(+m[1], s.planRate);
+  }
+  const tight = lapsedReader();
+  tight.autobalance.capacityMode = 'manual';
+  tight.autobalance.manualCapacity = 10;
+  assert.ok(line.test(load({ state: tight }).run('renderThisWeek()')), 'a 5 pp lane is below the plan rate');
+});
+
+test('Read Now: the aim never exceeds one reading lane, and the card reports pages to go or on pace', () => {
+  const recent = lapsedReader();
+  recent.sessions.push({ ts: noon('2026-09-22'), bookKey: 'make-it-stick', pagesRead: 200, durationMin: 0, notes: '' });
+  const manual = lapsedReader();
+  manual.autobalance.capacityMode = 'manual';
+  manual.autobalance.manualCapacity = 300;
+  const cases = [
+    ['defaults', defaults(), '2026-09-23T12:00:00'],
+    ['defaults, early', defaults(), '2026-05-20T12:00:00'],
+    ['lapsed reader', lapsedReader(), '2026-09-23T12:00:00'],
+    ['lapsed reader, later', lapsedReader(), '2026-12-10T12:00:00'],
+    ['big recent session', recent, '2026-09-23T12:00:00'],
+    ['manual capacity 300', manual, '2026-09-23T12:00:00'],
+  ];
+  for (const [name, state, now] of cases) {
+    const h = load({ now, state });
+    const s = h.json('getReadNowSuggestion()');
+    if (!s) { assert.equal(h.run('getActiveBookEntries().length'), 0, name); continue; }
+    assert.ok(s.aim <= h.run('readingLanePace()'), `${name}: aim ${s.aim} above the lane`);
+    assert.ok(s.aim <= s.planRate, `${name}: aim above the plan's rate`);
+    const html = h.run('renderThisWeek()');
+    assert.match(html, s.logged >= s.aim ? /logged \d+ · on pace/ : new RegExp(`${s.aim - s.logged} pp to go`), name);
+    assert.ok(!html.includes('pp short'), name);
+  }
+  const h = load({ state: recent });
+  assert.match(h.run('renderThisWeek()'), /logged 200 · on pace/);
+});
+
+test('Read Now: no card when nothing is active', () => {
+  const h = load({ state: lapsedReader() });
+  h.run('shelveBooks(getShelfLists().inPlan)');
+  assert.equal(h.json('getReadNowSuggestion()'), null);
+  assert.ok(!h.run('renderThisWeek()').includes('suggestion-card'));
+});

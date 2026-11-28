@@ -2,7 +2,7 @@
 
 _Refreshed: 2026-07-03. Prior roadmap (P0–P4, items #1–#14) complete as of the 2026-05-18/19 build sprint; #6 confirmed never landed and is superseded below._
 
-> **Status (2026-09-24):** P1 ✅ (v26) and P2 ✅ (v27) shipped. A council review on 2026-09-24 found scope, not code, to be the binding constraint and replaced the open P3/P4 items with its own fix list (bottom of this file). Its Session 1 shipped as **v28 (Now & Shelf)**.
+> **Status (2026-09-24):** P1 ✅ (v26) and P2 ✅ (v27) shipped. A council review on 2026-09-24 found scope, not code, to be the binding constraint and replaced the open P3/P4 items with its own fix list (bottom of this file). Its Session 1 shipped as **v28 (Now & Shelf)**. **v29 (daily-use, 2026-11-28)** shipped five usability fixes outside the session plan, plus 4.6; Session 2 is untouched.
 
 Headline: **Autobalance** — when actual pace falls behind plan, propose a capacity-fitted reschedule that keeps the weekly plan realistic in volume and propagates new due dates through the engine and every UI surface.
 
@@ -204,7 +204,7 @@ In `renderThisWeek` after the load-band block (app.js:1149-1154):
 | 4.3 | Study Plan "When" drift affordance (compare anchor vs live book span; mark stale rows) | The one schedule surface with no drift handling; autobalance multiplies its staleness | M |
 | 4.4 | Data-driven tier (topic-level `tier` field with `tierOf` fallback) | `tierOf` hardcodes ids; runtime-added topics forced to tier 4, silently deprioritized by autobalance | S |
 | 4.5 | Capacity trend sparkline on This Week (weekly page sums from the 1.3 estimator buckets) | Makes measured pace continuously visible, not just inside the modal | S |
-| 4.6 | Fix save-edit unconditional `P.bookProgress[k] = newPage` write | Writes a page override even when unchanged, permanently masking later data.js `currentPage` edits | S |
+| 4.6 | ✅ v29: Fix save-edit unconditional `P.bookProgress[k] = newPage` write | Writes a page override even when unchanged, permanently masking later data.js `currentPage` edits | S |
 
 **Sequencing:** 1.1→1.6 strictly ordered (each commit shippable). 2.1/2.2 depend only on P1. 2.4 is independent — pull forward if multi-device use increases. 3.1 precedes 3.2. 4.1 becomes valuable ~a month after autobalance is in regular use, once drift markers accumulate.
 

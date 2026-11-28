@@ -16,7 +16,7 @@
 // footer badge, so after a deploy you can hard-refresh and confirm the new
 // code is live. If the version doesn't change, the deploy didn't land or the
 // browser served a cached file.
-const APP_VERSION = 'v28 | 2026-09-24 now-and-shelf';
+const APP_VERSION = 'v29 | 2026-11-28 daily-use';
 
 // ── STATE & PERSISTENCE ──
 let S = { tab:"this-week", zoom:"monthly", tier:"all", detail:3, viewDate: null /* 'YYYY-MM-DD' or null = today */, bookOverlay: true, topicFilter: null /* null = all topics; otherwise Set<number> */, topicFilterOpen: false, shelfOpen: null /* null = auto */ };

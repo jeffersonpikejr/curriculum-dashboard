@@ -130,3 +130,67 @@ test('modals: Esc closes; Enter in a number or text input clicks the primary but
   h.run("__key('Escape', 'INPUT', 'number')");
   assert.equal(h.run('modalState'), null);
 });
+
+// ── Fix 2: page jumps in Edit count as reading ──
+
+// One reading week in the measured window (Sep 2). Viewing Sep 10 puts the
+// Edit session in a second completed week, which is what the median needs.
+const editState = () => ({
+  bookProgress: { 'make-it-stick': 50 },
+  sessions: [{ ts: noon('2026-09-02'), bookKey: 'make-it-stick', pagesRead: 30, durationMin: 0, notes: '' }],
+});
+
+function saveEdit(h, d, key, page, ticked) {
+  h.run(`openModal('edit-book', { book: ${JSON.stringify(key)} })`);
+  d.el('save-edit').dataset.book = key;
+  d.el('edit-page').value = String(page);
+  d.el('edit-start').value = h.run(`getStartWeek(${JSON.stringify(key)})`);
+  d.el('edit-end').value = h.run(`getEndWeek(${JSON.stringify(key)})`);
+  d.el('edit-note').value = h.run(`getBookNote(${JSON.stringify(key)})`);
+  d.el('edit-count').checked = ticked;
+  d.fire('save-edit', 'click');
+}
+
+test('Edit: 50 -> 80 with the box ticked adds one 30 pp session that capacity and the day grid see', () => {
+  const h = load({ state: editState() });
+  const d = dom(h);
+  h.run("S.viewDate = '2026-09-10'");
+  assert.equal(h.json('getMeasuredCapacity()').value, null, 'one reading week is not enough history');
+  const w = h.writes();
+  saveEdit(h, d, 'make-it-stick', 80, true);
+  assert.equal(h.writes() - w, 1, 'one save per user action');
+  assert.equal(h.run('P.sessions.length'), 2);
+  assert.deepEqual(h.json('P.sessions[1]'), { ts: noon('2026-09-10'), bookKey: 'make-it-stick', pagesRead: 30, durationMin: 0, notes: 'Page set in Edit' });
+  assert.equal(h.run("getCurrentPage('make-it-stick')"), 80, 'the pages are not added twice');
+  assert.equal(h.json('getMeasuredCapacity()').value, 27, '0.9 x median(30, 30)');
+  assert.equal(h.json('getPagesByDay(35)')['2026-09-10'], 30);
+  assert.deepEqual(d.toasts(), ['Updated · +30 pp logged']);
+});
+
+test('Edit: the session date follows the header date, clamped to today', () => {
+  const h = load({ state: editState() });
+  const d = dom(h);
+  h.run("S.viewDate = '2026-10-15'"); // future
+  saveEdit(h, d, 'make-it-stick', 60, true);
+  assert.equal(h.run('P.sessions[1].ts'), noon('2026-09-23'));
+});
+
+test('Edit: unticked adds no session, and 80 -> 60 is a correction that adds none', () => {
+  const h = load({ state: editState() });
+  const d = dom(h);
+  saveEdit(h, d, 'make-it-stick', 80, false);
+  assert.equal(h.run('P.sessions.length'), 1);
+  assert.equal(h.run("getCurrentPage('make-it-stick')"), 80);
+  saveEdit(h, d, 'make-it-stick', 60, true);
+  assert.equal(h.run('P.sessions.length'), 1);
+  assert.equal(h.run("getCurrentPage('make-it-stick')"), 60);
+  assert.deepEqual(d.toasts(), ['Updated', 'Updated']);
+});
+
+test('Edit (ROADMAP 4.6): saving an unchanged page writes no bookProgress override', () => {
+  const h = load({ state: defaults() });
+  const d = dom(h);
+  saveEdit(h, d, 'friedman', h.run("getCurrentPage('friedman')"), true);
+  assert.equal(h.run("Object.prototype.hasOwnProperty.call(P.bookProgress, 'friedman')"), false);
+  assert.equal(h.run('P.sessions.length'), 0);
+});

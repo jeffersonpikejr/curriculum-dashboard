@@ -2609,12 +2609,18 @@ function renderModal() {
       const endOverridden = endWeek !== book.endWeek;
       const noteOverridden = hasCustomNoteOverride(k);
       const anyOverride = startOverridden || endOverridden || noteOverridden;
+      // Same default-date rule as Log Session: the viewing date, clamped to today.
+      const countIso = getViewingIso() > todayIso() ? todayIso() : getViewingIso();
       title = `Edit: ${escapeHtml(book.title)}`;
       body = `
         <div class="form-group">
           <label class="form-label">Current Page</label>
           <input type="number" inputmode="numeric" class="form-input" id="edit-page" value="${cur}" min="0" max="${book.totalPages}">
           <div class="form-help">of ${book.totalPages}</div>
+          <label style="display:flex;align-items:center;gap:6px;margin-top:6px;font-size:11px;color:var(--text-secondary);cursor:pointer;">
+            <input type="checkbox" id="edit-count" checked>
+            <span>Count the increase as reading <span style="color:var(--text-muted);">(${countIso === todayIso() ? 'today' : countIso})</span></span>
+          </label>
         </div>
         <div class="form-row">
           <div class="form-group">
@@ -3183,7 +3189,21 @@ function bind() {
           // sees the real from→to transition (override-aware via accessors).
           const prevStart = getStartWeek(k);
           const prevEnd   = getEndWeek(k);
-          P.bookProgress[k] = newPage;
+          // ROADMAP 4.6: write the page only when it changed. An unconditional
+          // write stored an override that masked later data.js edits.
+          const prevPage = getCurrentPage(k);
+          if (newPage !== prevPage) P.bookProgress[k] = newPage;
+          // v29: a page increase is reading. Push one session directly; not
+          // logSession, which would add the pages to the book a second time.
+          // Dated like a Log Session default: the viewing date clamped to
+          // today, at local noon. A decrease is a correction and logs nothing.
+          const countEl = document.getElementById('edit-count');
+          const delta = newPage - prevPage;
+          const counted = delta > 0 && (!countEl || countEl.checked);
+          if (counted) {
+            const iso = getViewingIso() > todayIso() ? todayIso() : getViewingIso();
+            P.sessions.push({ ts: new Date(iso + 'T12:00:00').getTime(), bookKey: k, pagesRead: delta, durationMin: 0, notes: 'Page set in Edit' });
+          }
           if (newStart !== book.startWeek) P.bookStartOverrides[k] = newStart;
           else delete P.bookStartOverrides[k];
           if (newEnd !== book.endWeek) P.bookEndOverrides[k] = newEnd;
@@ -3198,7 +3218,7 @@ function bind() {
           logScheduleChange(k, 'endWeek',   prevEnd,   getEndWeek(k));
           savePersistent();
           closeModal();
-          toast('Updated');
+          toast(counted ? `Updated · +${delta} pp logged` : 'Updated');
         } catch (e) { console.error('save edit error:', e); toast('Save failed', true); }
       });
     }

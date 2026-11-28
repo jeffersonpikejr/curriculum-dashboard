@@ -21,6 +21,25 @@ const APP_VERSION = 'v28 | 2026-09-24 now-and-shelf';
 // ── STATE & PERSISTENCE ──
 let S = { tab:"this-week", zoom:"monthly", tier:"all", detail:3, viewDate: null /* 'YYYY-MM-DD' or null = today */, bookOverlay: true, topicFilter: null /* null = all topics; otherwise Set<number> */, topicFilterOpen: false, shelfOpen: null /* null = auto */ };
 
+// v29: view state (tab, zoom, detail) survives a reload, including the
+// stale-week reload. It lives under its own localStorage key, never inside P,
+// so it does not sync to the gist: each device keeps its own place.
+const UI_KEY = 'curriculum_ui';
+function loadUiState() {
+  try {
+    const u = JSON.parse(localStorage.getItem(UI_KEY) || 'null');
+    if (!u || typeof u !== 'object') return;
+    const tabs = ['this-week', 'timeline', 'log', ...T.map(t => 't' + t.id)];
+    S.tab = tabs.includes(u.tab) ? u.tab : 'this-week';
+    if (u.zoom === 'monthly' || u.zoom === 'weekly') S.zoom = u.zoom;
+    if ([1, 2, 3, 4, 5].includes(u.detail)) S.detail = u.detail;
+  } catch (_) { S.tab = 'this-week'; }
+}
+function saveUiState() {
+  try { localStorage.setItem(UI_KEY, JSON.stringify({ tab: S.tab, zoom: S.zoom, detail: S.detail })); } catch (_) {}
+}
+loadUiState();
+
 // ── VIEWING DATE (header nav + backdated log default) ──
 // Local-time "YYYY-MM-DD" key. Use this everywhere we bucket sessions or
 // activity into days. Do NOT use toISOString().slice(0,10) — that's UTC and
@@ -989,7 +1008,7 @@ function render() {
         <button class="tab ${S.tab==='this-week'?'active':''}" data-tab="this-week">This Week</button>
         <button class="tab ${S.tab==='timeline'?'active':''}" data-tab="timeline">Timeline</button>
         <button class="tab ${S.tab==='log'?'active':''}" data-tab="log">Log</button>
-        ${T.map(t=>`<button class="tab ${S.tab==='t'+t.id?'active':''}" data-tab="t${t.id}"><span class="dot" style="background:${t.color}"></span>#${t.id}</button>`).join("")}
+        ${T.map(t=>`<button class="tab ${S.tab==='t'+t.id?'active':''}" data-tab="t${t.id}" title="${escapeHtml(t.title)}"><span class="dot" style="background:${t.color}"></span>${escapeHtml(t.short || '#' + t.id)}</button>`).join("")}
       </div>
       <div id="content"></div>
       ${modalState ? renderModal() : ''}
@@ -2898,18 +2917,18 @@ function bind() {
   try {
     document.querySelectorAll('[data-tab]').forEach(el => {
       el.addEventListener('click', () => {
-        try { S.tab = el.dataset.tab; render(); window.scrollTo(0,0); }
+        try { S.tab = el.dataset.tab; saveUiState(); render(); window.scrollTo(0,0); }
         catch (e) { console.error('tab nav error:', e); }
       });
     });
     document.querySelectorAll('[data-z]').forEach(el => {
-      el.addEventListener('click', () => { S.zoom = el.dataset.z; render(); });
+      el.addEventListener('click', () => { S.zoom = el.dataset.z; saveUiState(); render(); });
     });
     document.querySelectorAll('[data-f]').forEach(el => {
       el.addEventListener('click', () => { S.tier = el.dataset.f; render(); });
     });
     document.querySelectorAll('[data-detail]').forEach(el => {
-      el.addEventListener('click', () => { S.detail = +el.dataset.detail; render(); });
+      el.addEventListener('click', () => { S.detail = +el.dataset.detail; saveUiState(); render(); });
     });
     document.querySelectorAll('[data-overlay]').forEach(el => {
       el.addEventListener('click', () => {

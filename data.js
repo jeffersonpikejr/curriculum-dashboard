@@ -212,7 +212,7 @@ const SYNTOPIC_CLUSTERS = {
 
 // ── TOPICS ──
 const T = [
-  {id:7, title:"Memory-Maxxing", color:"var(--t7)", bg:"var(--t7bg)",
+  {id:7, short:"Memory", title:"Memory-Maxxing", color:"var(--t7)", bg:"var(--t7bg)",
    scope:"Narrow / Technique-based skill acquisition.",
    tf:"May–Jun 2026", burn:"Short burn — 4 weeks",
    practice:"Apply immediately to other topics. Build Anki decks for #2. Memory palace for #9 reading. Track recall quantitatively.",
@@ -248,7 +248,7 @@ const T = [
    ],
    mo:[0,1]},
 
-  {id:2, title:"Drug Dev & LS Business Strategy", color:"var(--t2)", bg:"var(--t2bg)",
+  {id:2, short:"Drug Dev", title:"Drug Dev & LS Business Strategy", color:"var(--t2)", bg:"var(--t2bg)",
    scope:"Narrow. Professional mastery gap-fill — clinical dev strategy & operations.",
    tf:"May–Dec 2026", burn:"6-month sprint — career-critical",
    practice:"Case method: real pipeline asset → development plan → pressure-test as if presenting to dev committee. Expert network calls = live oral exams.",
@@ -303,7 +303,7 @@ const T = [
    ],
    mo:[0,1,2,3,4,5,6,7]},
 
-  {id:1, title:"Individual Greatness: Phenotypes & Tradeoffs", color:"var(--t1)", bg:"var(--t1bg)",
+  {id:1, short:"Greatness", title:"Individual Greatness: Phenotypes & Tradeoffs", color:"var(--t1)", bg:"var(--t1bg)",
    scope:"Broad / Subdivided. Meta-framework informing all allocation decisions.",
    tf:"Aug 2026 – 2027+", burn:"Permanent slow burn",
    practice:"Atomic essays articulating evolving thesis. Test: can you articulate a coherent phenotype philosophy? Decision filter for time allocation.",
@@ -341,7 +341,7 @@ const T = [
    ],
    mo:[3,4,5,6,7,8,9,10,11,12,13]},
 
-  {id:9, title:"Classical Literature", color:"var(--t9)", bg:"var(--t9bg)",
+  {id:9, short:"Classics", title:"Classical Literature", color:"var(--t9)", bg:"var(--t9bg)",
    scope:"Broad / Curated. Great Books tailored to compound with #1, #6, #10.",
    tf:"Jul 2026 – 2027+", burn:"Permanent slow burn — 1 book / 2-3 weeks",
    practice:"Source notes + atomic notes. Every book → at least 1 insight connecting to #1. Feed observations into #6 and #10.",
@@ -381,7 +381,7 @@ const T = [
    ],
    mo:[2,3,4,5,6,7,8,9,10,11,12,13]},
 
-  {id:6, title:"Storytelling & Fiction Writing", color:"var(--t6)", bg:"var(--t6bg)",
+  {id:6, short:"Fiction", title:"Storytelling & Fiction Writing", color:"var(--t6)", bg:"var(--t6bg)",
    scope:"Narrow. Narrative craft as transferable communication skill.",
    tf:"Jun–Sep 2026", burn:"Medium burn — 4 months",
    practice:"Write finished pieces: 500+ word flash fiction, narrative essays. Share with Katherine or Substack. The stake matters.",
@@ -414,7 +414,7 @@ const T = [
    ],
    mo:[1,2,3,4,5]},
 
-  {id:3, title:"Health, Fitness & Longevity", color:"var(--t3)", bg:"var(--t3bg)",
+  {id:3, short:"Health", title:"Health, Fitness & Longevity", color:"var(--t3)", bg:"var(--t3bg)",
    scope:"Broad / Rotate quarterly.",
    tf:"Ongoing", burn:"Medium — 1 sub-domain per quarter",
    practice:"Body is the lab. Design protocols, track in health logger. N=1 experiment notes in vault.",
@@ -446,7 +446,7 @@ const T = [
    ],
    mo:[0,1,2,3,4,5,6,7,8,9,10,11,12,13]},
 
-  {id:4, title:"Survival & Emergency Preparedness", color:"var(--t4)", bg:"var(--t4bg)",
+  {id:4, short:"Prep", title:"Survival & Emergency Preparedness", color:"var(--t4)", bg:"var(--t4bg)",
    scope:"Narrow / Question-driven. Three projects, then archive.",
    tf:"Jun–Nov 2026 (staggered)", burn:"Short burn — project-based",
    practice:"Build the kit. Run the drill. Write the plan. If you haven't physically done it, you haven't learned it.",
@@ -478,7 +478,7 @@ const T = [
    ],
    mo:[1,2,4,5,6]},
 
-  {id:5, title:"Decision-Making & Geopolitical Strategy", color:"var(--t5)", bg:"var(--t5bg)",
+  {id:5, short:"Strategy", title:"Decision-Making & Geopolitical Strategy", color:"var(--t5)", bg:"var(--t5bg)",
    scope:"Split: Geopolitics = slow burn. Decision Sci = 8-week intensive.",
    tf:"Jun 2026 – 2027+", burn:"Mixed",
    practice:"Decision journal with predictions, confidence intervals, calibration reviews. Geopolitics: situation assessments forcing a call.",
@@ -508,7 +508,7 @@ const T = [
    ],
    mo:[1,2,3,4,5,6,7,8,9,10,11,12,13]},
 
-  {id:8, title:"Nutrition, Food & Cooking", color:"var(--t8)", bg:"var(--t8bg)",
+  {id:8, short:"Food", title:"Nutrition, Food & Cooking", color:"var(--t8)", bg:"var(--t8bg)",
    scope:"Narrow / Practical skill. Culinary craft — nutrition science is in #3.",
    tf:"Ongoing — 1 cuisine + 1 technique / month", burn:"Low-intensity, no end date",
    practice:"Cook the thing. Dinner parties, new recipes weekly. Vault = recipe iterations.",
@@ -535,7 +535,7 @@ const T = [
    ],
    mo:[0,1,2,3,4,5,6,7,8,9,10,11,12,13]},
 
-  {id:10, title:"Writing Non-Fiction", color:"var(--t10)", bg:"var(--t10bg)",
+  {id:10, short:"Non-fiction", title:"Writing Non-Fiction", color:"var(--t10)", bg:"var(--t10bg)",
    scope:"Narrow by form. Essay writing — compounds with everything.",
    tf:"Nov 2026 – Mar 2027", burn:"Medium — 4 months",
    practice:"Weekly essay: 500-1000w from any of the other 9 topics. Publish on Substack or vault.",

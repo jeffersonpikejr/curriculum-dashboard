@@ -361,3 +361,62 @@ test('Reopen ignores an out-of-range or non-numeric stashed page', () => {
     assert.deepEqual(h.json('P.pageBeforeDone'), {});
   }
 });
+
+// ── Fix 5: named topic tabs, and reopen where I left off ──
+
+const tabLabels = h => {
+  let html = '';
+  h.ctx.document.getElementById = () => ({
+    set innerHTML(v) { if (v.includes('class="tabs"')) html = v; }, get innerHTML() { return ''; },
+    addEventListener() {}, focus() {}, style: {}, dataset: {},
+  });
+  h.run('render()');
+  const out = {};
+  for (const m of html.matchAll(/data-tab="(t\d+)" title="([^"]*)"><span class="dot"[^>]*><\/span>([^<]*)</g)) out[m[1]] = { title: m[2], label: m[3] };
+  return out;
+};
+
+test("topic tabs: topic 7's tab reads Memory, with the full title as its tooltip", () => {
+  const h = load({ state: defaults() });
+  const tabs = tabLabels(h);
+  assert.equal(tabs.t7.label, 'Memory');
+  assert.equal(tabs.t7.title, 'Memory-Maxxing');
+  assert.deepEqual(Object.values(tabs).map(t => t.label),
+    ['Memory', 'Drug Dev', 'Greatness', 'Classics', 'Fiction', 'Health', 'Prep', 'Strategy', 'Food', 'Non-fiction']);
+});
+
+test('topic tabs: a topic without a short label falls back to #id', () => {
+  const h = load({ state: defaults() });
+  h.run('delete T.find(t => t.id === 3).short');
+  assert.equal(tabLabels(h).t3.label, '#3');
+});
+
+test('view state: tab, zoom and detail are saved under curriculum_ui and restored at startup', () => {
+  const h = load({ state: defaults() });
+  h.run("S.tab = 't7'; S.zoom = 'weekly'; S.detail = 5; saveUiState()");
+  assert.deepEqual(JSON.parse(h.storage.curriculum_ui), { tab: 't7', zoom: 'weekly', detail: 5 });
+  const r = load({ state: defaults(), ui: h.storage.curriculum_ui });
+  assert.deepEqual(r.json('[S.tab, S.zoom, S.detail]'), ['t7', 'weekly', 5]);
+  assert.deepEqual(r.errors, []);
+});
+
+test('view state: a saved unknown tab falls back to this-week; junk never breaks startup', () => {
+  assert.equal(load({ ui: { tab: 't99', zoom: 'weekly', detail: 2 } }).run('S.tab'), 'this-week');
+  assert.equal(load({ ui: { tab: 'dice' } }).run('S.tab'), 'this-week');
+  for (const junk of ['{not json', 'null', '[]', '"t7"', '7', JSON.stringify({ tab: 't7', zoom: 'yearly', detail: 9 })]) {
+    const h = load({ ui: junk });
+    h.run('render()');
+    assert.deepEqual(h.errors, [], junk);
+    assert.equal(h.run('S.zoom'), 'monthly', junk);
+    assert.equal(h.run('S.detail'), 3, junk);
+  }
+  assert.equal(load({ ui: '{not json' }).run('S.tab'), 'this-week');
+});
+
+test('view state never rides in P: not in the gist payload, the export, or the main state key', () => {
+  const h = load({ state: defaults() });
+  h.run("S.tab = 'log'; saveUiState(); savePersistent(); exportState()");
+  for (const blob of [h.run('JSON.stringify(statePayload())'), h.exported[0], h.storage.curriculum_v4_state]) {
+    assert.ok(!blob.includes('curriculum_ui') && !/"tab"|"zoom"/.test(blob));
+  }
+});

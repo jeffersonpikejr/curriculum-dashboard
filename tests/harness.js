@@ -25,8 +25,10 @@ const el = () => ({
   classList: { toggle() {}, add() {}, remove() {}, contains() { return false; } },
 });
 
-function load({ now, state } = {}) {
+function load({ now, state, ui } = {}) {
   const storage = {};
+  // `ui` seeds the separate view-state key (curriculum_ui); strings go in raw.
+  if (ui !== undefined) storage.curriculum_ui = typeof ui === 'string' ? ui : JSON.stringify(ui);
   if (state !== undefined) {
     storage.curriculum_v4_state = typeof state === 'string' ? state : JSON.stringify(state);
   }

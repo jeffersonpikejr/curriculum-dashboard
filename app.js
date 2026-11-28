@@ -866,13 +866,30 @@ function syncBadgeClass() {
 let modalState = null;
 
 function openModal(type, context) {
-  modalState = { type, context };
+  // justOpened: render() focuses the modal's first useful field once, then
+  // clears the flag so later renders don't steal focus.
+  modalState = { type, context, justOpened: true };
   render();
 }
 
 function closeModal() {
   modalState = null;
   render();
+}
+
+// v29: keyboard for every modal. Attached once to document (see bind()).
+// Esc closes. Enter in a number or text input clicks the modal's primary
+// button; never from a textarea, and never when the field already handled
+// Enter itself (the Rebalance capacity box commits its preview).
+function onModalKeydown(e) {
+  if (!modalState || !e) return;
+  if (e.key === 'Escape') { if (e.preventDefault) e.preventDefault(); closeModal(); return; }
+  if (e.key !== 'Enter' || e.defaultPrevented || e.isComposing) return;
+  const t = e.target;
+  if (!t || t.tagName !== 'INPUT' || (t.type !== 'number' && t.type !== 'text')) return;
+  if (!t.closest || !t.closest('.modal')) return;
+  const btn = document.querySelector('.modal .modal-foot .btn-primary');
+  if (btn && !btn.disabled) { e.preventDefault(); btn.click(); }
 }
 
 // ── TOAST ──
@@ -952,6 +969,17 @@ function render() {
     }
 
     bind();
+
+    // v29: on the render that opens a modal, focus its first useful field.
+    if (modalState && modalState.justOpened) {
+      modalState.justOpened = false;
+      const pre = modalState.context && modalState.context.book;
+      const id = modalState.type === 'log-session'
+        ? (BOOK_PROGRESS[pre] && !isBookComplete(pre) ? 'session-nowon' : 'session-book')
+        : modalState.type === 'edit-book' ? 'edit-page' : null;
+      const f = id && document.getElementById(id);
+      if (f && f.focus) { f.focus(); if (id === 'edit-page' && f.select) f.select(); }
+    }
   } catch (e) {
     console.error("Render error:", e);
     document.getElementById("app").innerHTML = `<div style="padding:20px;color:#ef4444;font-family:monospace;">Render error: ${e.message}</div>`;
@@ -2522,6 +2550,7 @@ function renderModal() {
     const dateHelp = defaultDate === todayIso()
       ? 'Today (override to backdate)'
       : 'Backdated from header';
+    const preBook = BOOK_PROGRESS[preselectBook] && !isBookComplete(preselectBook) ? BOOK_PROGRESS[preselectBook] : null;
     body = `
       <div class="form-group">
         <label class="form-label">Book / Resource</label>
@@ -2538,14 +2567,21 @@ function renderModal() {
         </div>
         <div class="form-group">
           <label class="form-label">Duration (min)</label>
-          <input type="number" class="form-input" id="session-duration" min="0">
+          <input type="number" inputmode="numeric" class="form-input" id="session-duration" min="0">
           <div class="form-help">Optional</div>
         </div>
       </div>
-      <div class="form-group">
-        <label class="form-label">Pages Read</label>
-        <input type="number" class="form-input" id="session-pages" min="0" placeholder="0">
-        <div class="form-help">Adds to current progress</div>
+      <div class="form-row">
+        <div class="form-group" id="session-nowon-group" style="${preBook ? '' : 'display:none;'}">
+          <label class="form-label">Now on page</label>
+          <input type="number" inputmode="numeric" class="form-input" id="session-nowon" min="0">
+          <div id="session-nowon-hint" style="font-size:10px;color:var(--text-muted);margin-top:3px;">${preBook ? `currently p.${getCurrentPage(preselectBook)} of ${preBook.totalPages}` : ''}</div>
+        </div>
+        <div class="form-group">
+          <label class="form-label">Pages Read</label>
+          <input type="number" inputmode="numeric" class="form-input" id="session-pages" min="0" placeholder="0">
+          <div class="form-help">Adds to current progress</div>
+        </div>
       </div>
       <div class="form-group">
         <label class="form-label">Notes</label>
@@ -2577,7 +2613,7 @@ function renderModal() {
       body = `
         <div class="form-group">
           <label class="form-label">Current Page</label>
-          <input type="number" class="form-input" id="edit-page" value="${cur}" min="0" max="${book.totalPages}">
+          <input type="number" inputmode="numeric" class="form-input" id="edit-page" value="${cur}" min="0" max="${book.totalPages}">
           <div class="form-help">of ${book.totalPages}</div>
         </div>
         <div class="form-row">
@@ -3030,6 +3066,36 @@ function bind() {
       });
     });
 
+    // v29: Log Session takes the page you stopped on. Now on page and Pages
+    // Read fill each other; the book select updates the hint. These set
+    // sibling values directly: a render() here would kill focus and typing.
+    const sBook = document.getElementById('session-book');
+    const sPages = document.getElementById('session-pages');
+    const sNow = document.getElementById('session-nowon');
+    if (sBook && sPages && sNow) {
+      const selected = () => BOOK_PROGRESS[sBook.value] || null;
+      const pagesToNow = () => {
+        const b = selected();
+        if (!b) { sNow.value = ''; return; }
+        const p = +sPages.value;
+        sNow.value = (sPages.value !== '' && p > 0) ? Math.min(b.totalPages, getCurrentPage(sBook.value) + p) : '';
+      };
+      sPages.addEventListener('input', pagesToNow);
+      sNow.addEventListener('input', () => {
+        if (!selected()) return;
+        const n = +sNow.value, cur = getCurrentPage(sBook.value);
+        sPages.value = (sNow.value !== '' && n > cur) ? n - cur : '';
+      });
+      sBook.addEventListener('change', () => {
+        const b = selected();
+        const group = document.getElementById('session-nowon-group');
+        const hint = document.getElementById('session-nowon-hint');
+        if (group) group.style.display = b ? '' : 'none';
+        if (hint) hint.textContent = b ? `currently p.${getCurrentPage(sBook.value)} of ${b.totalPages}` : '';
+        pagesToNow(); // keep a typed page count; Now on page follows the new book
+      });
+    }
+
     // Modal form handlers
     const saveSession = document.getElementById('save-session');
     if (saveSession) {
@@ -3037,12 +3103,22 @@ function bind() {
         try {
           const bookEl = document.getElementById('session-book');
           const pagesEl = document.getElementById('session-pages');
+          const nowEl = document.getElementById('session-nowon');
           const durationEl = document.getElementById('session-duration');
           const notesEl = document.getElementById('session-notes');
           const dateEl = document.getElementById('session-date');
           if (!pagesEl || !durationEl || !notesEl) { toast('Form error', true); return; }
           const book = bookEl ? bookEl.value : '';
-          const pages = pagesEl.value;
+          let pages = pagesEl.value;
+          // v29: a Now on page value wins. Derive the page count from it and
+          // hand that to logSession, so the engine is untouched.
+          if (nowEl && nowEl.value !== '' && BOOK_PROGRESS[book]) {
+            const cur = getCurrentPage(book);
+            const nowOn = Math.min(+nowEl.value, BOOK_PROGRESS[book].totalPages);
+            if (isNaN(nowOn)) { toast('Now on page must be a number', true); return; }
+            if (nowOn <= cur) { toast(`You're already on p.${cur}`, true); return; }
+            pages = String(nowOn - cur);
+          }
           const duration = durationEl.value;
           const notes = notesEl.value;
           const sessionDate = dateEl ? dateEl.value : '';
@@ -3278,6 +3354,11 @@ function bind() {
     // Refresh sync badge every 30s so "synced Xs ago" stays current
     if (!window._syncBadgeRefresh) {
       window._syncBadgeRefresh = setInterval(updateSyncBadge, 30000);
+    }
+    // v29: one document-level key listener for every modal, attached once.
+    if (!window._modalKeys) {
+      window._modalKeys = true;
+      document.addEventListener('keydown', onModalKeydown);
     }
   } catch (e) {
     console.error('bind error:', e);

@@ -6,9 +6,10 @@ import { APP_VERSION } from './version.js';
 import { todayIso } from './core/dates.js';
 import { isWeekStale } from './core/engine.js';
 import { flushAutoSync } from './core/io.js';
+import { loadImportedDecks } from './core/decks.js';
 import { P, rollDailyBackup } from './core/state.js';
-import { buildQueue } from './game/session.js';
-import { showCard } from './ui/deck.js';
+import { allCards, buildQueue } from './game/session.js';
+import { refreshDeck, showCard } from './ui/deck.js';
 import { S } from './core/ui-state.js';
 import { modalState, toast } from './ui/chrome.js';
 import { maybeWelcome } from './ui/menu.js';
@@ -78,10 +79,12 @@ export function boot() {
   render();
   if (LOAD_INFO.corrupt) toast('Saved data could not be read. A copy was kept: see Backup and data.', true);
   maybeWelcome();
+  // Decks imported from Anki are read from the device after first paint, then dealt in.
+  loadImportedDecks().then(n => { if (n) { if (S.view === 'deck') refreshDeck(); else render(); } }).catch(() => {});
   registerWorker();
-  // Debug handle (house convention): CD.state() is the live save, CD.show(id)
-  // puts any card on top of the deck, CD.queue() is what the deck holds.
-  try { /** @type {any} */ (window).CD = { version: APP_VERSION, render, state: () => P, queue: () => buildQueue(), show: showCard }; } catch (_) {}
+  // Debug handle (house convention): CD.state() is the live save, CD.cards()
+  // every card, CD.queue() what the deck holds, CD.show(id) puts a card on top.
+  try { /** @type {any} */ (window).CD = { version: APP_VERSION, render, state: () => P, queue: () => buildQueue(), cards: () => allCards(), show: showCard }; } catch (_) {}
 }
 
 boot();

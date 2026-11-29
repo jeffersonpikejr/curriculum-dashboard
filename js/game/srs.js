@@ -4,7 +4,7 @@
 // file only adapts it: P.srs stores each card in a compact form (one short
 // key per field, times as epoch ms) and this converts to and from the
 // library's Card. Pure: every function takes `now`.
-import { Rating, State, createEmptyCard, fsrs } from '../../vendor/ts-fsrs/ts-fsrs.js';
+import { Rating, State, createEmptyCard, default_w, fsrs } from '../../vendor/ts-fsrs/ts-fsrs.js';
 
 /** @typedef {import('../core/state.js').SrsEntry} SrsEntry */
 
@@ -111,4 +111,45 @@ export function statusLabel(e, now) {
   if (isLearning(e)) return 'Learning';
   if (e.d <= now) return 'Due';
   return 'In ' + intervalLabel(e.d - now);
+}
+
+/**
+ * An Anki (SM-2) card's schedule as an FSRS memory state, so a deck imported
+ * with years of reviews does not start again from nothing.
+ *
+ * The conversion is the one Anki itself applies when a collection is switched
+ * to FSRS without optimized parameters (fsrs-rs, memory_state_from_sm2, at
+ * the default 90% retention): the interval becomes the stability, and the
+ * ease factor is inverted through the stability-increase formula into a
+ * difficulty. Due dates, reps and lapses are carried over as they are.
+ *
+ * @param {{ type: number, queue: number, due: number, ivl: number, factor: number, reps: number, lapses: number, odue?: number, odid?: number }} c
+ *   a row of Anki's cards table (type 0 new, 1 learning, 2 review, 3 relearning)
+ * @param {number} crt the collection's creation time, epoch seconds (day 0 for review due dates)
+ * @param {number} now epoch ms
+ * @returns {SrsEntry|null} null for a card never studied
+ */
+export function fromSm2(c, crt, now) {
+  if (!c || c.type === 0 || !(c.reps > 0)) return null;
+  const DAY = 86400000;
+  const ivl = Math.max(1, Math.round(+c.ivl || 0));
+  const stability = Math.min(3650, Math.max(0.5, c.type === 2 ? ivl : Math.min(ivl, 1)));
+  const ease = Math.max(1.3, (+c.factor || 2500) / 1000);
+  const w = default_w;
+  const raw = 11 - (ease - 1) / (Math.exp(w[8]) * Math.pow(stability, -w[9]) * (Math.exp(0.1 * w[10]) - 1));
+  const difficulty = Math.min(10, Math.max(1, isFinite(raw) ? raw : 5));
+  const dueField = c.odid ? (+c.odue || 0) : (+c.due || 0); // a card in a filtered deck keeps its real due date in odue
+  /** @type {SrsEntry} */
+  let e;
+  if (c.type === 2) {
+    const due = (crt + dueField * 86400) * 1000;
+    e = { d: due, s: +stability.toFixed(4), f: +difficulty.toFixed(4), st: State.Review, r: c.reps, l: c.lapses || 0, lr: due - ivl * DAY, ls: 0, sd: ivl };
+  } else {
+    // Learning or relearning: Anki stores a clock time. Whatever was pending is simply due now.
+    const due = dueField > 1e9 ? Math.min(now, dueField * 1000) : now;
+    e = { d: due, s: +stability.toFixed(4), f: +difficulty.toFixed(4), st: c.type === 3 ? State.Relearning : State.Learning, r: c.reps, l: c.lapses || 0, lr: Math.min(due, now) - 600000, ls: 0, sd: 0 };
+  }
+  if (e.lr > now) e.lr = now; // a review "in the future" (clock skew between devices) would make FSRS refuse the next grade
+  if (c.queue === -1) e.x = true;
+  return e;
 }

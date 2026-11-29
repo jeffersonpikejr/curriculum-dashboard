@@ -75,9 +75,9 @@ export function renderLog() {
         : e.field === 'shelf' ? (e.to === 'shelf' ? 'Moved to Shelf' : 'Back in the plan') : e.field;
       // P1 #1.6: provenance chip — automated writes are visually distinct
       // from manual edits.
-      const sourceChip = e.source === 'autobalance' ? '<span class="auto-chip">⚖ auto</span>'
-        : e.source === 'autobalance-undo' ? '<span class="auto-chip">⚖ undo</span>'
-        : e.source === 'shelf' ? '<span class="auto-chip">📚 shelf</span>' : '';
+      const sourceChip = e.source === 'autobalance' ? '<span class="auto-chip">auto</span>'
+        : e.source === 'autobalance-undo' ? '<span class="auto-chip">undo</span>'
+        : e.source === 'shelf' ? '<span class="auto-chip">shelf</span>' : '';
       return `
         <div class="log-entry">
           <div class="log-entry-head">

@@ -19,6 +19,7 @@ import { SFX, haptic } from './feedback.js';
 import { confetti } from './fx.js';
 import { ICON } from './icons.js';
 import { openModal, toast } from './chrome.js';
+import { openImport } from './import.js';
 import { openSheet } from './sheets.js';
 import { celebrate, refreshDeck } from './deck.js';
 import { go } from './shell.js';
@@ -53,6 +54,7 @@ export function menuHtml() {
       </div>
       <div class="menu-group">
         ${row('data-go="cards"', ICON.cards, 'Card library', `${lib.seen} of ${lib.total} met`)}
+        ${row('data-sheet="import"', ICON.plus, 'Import an Anki deck', '')}
         ${row('data-go="progress"', ICON.chart, 'Progress and badges', '')}
         ${row('data-go="settings"', ICON.gear, 'Settings', '')}
       </div>
@@ -75,6 +77,7 @@ export function openMenu() {
         if (!b) return;
         if (b.dataset.go) { go(b.dataset.go); return; }
         if (b.dataset.sheet === 'quests') { openQuests(); return; }
+        if (b.dataset.sheet === 'import') { openImport(); return; }
         const type = b.dataset.modal;
         close();
         if (type) openModal(type, {});

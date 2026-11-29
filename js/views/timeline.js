@@ -26,7 +26,7 @@ export function renderTimeline() {
         <span class="detail-desc">${DETAIL_DESC[S.detail]}</span>
       </div>
       <div class="control-group"><span class="control-label">Overlay</span><div class="toggle-group">
-        <button class="toggle-btn ${S.bookOverlay?'active':''}" data-overlay="books" title="Show live book schedules (from current start/end, reflects edits)">📚 Books</button>
+        <button class="toggle-btn ${S.bookOverlay?'active':''}" data-overlay="books" title="Show live book schedules (from current start/end, reflects edits)">Books</button>
       </div></div>
       <div class="control-group"><span class="control-label">Topics</span>
         <details class="topic-filter" id="topic-filter-details"${S.topicFilterOpen ? ' open' : ''}>

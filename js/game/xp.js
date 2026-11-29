@@ -6,18 +6,23 @@
 // the save migration (retroactive XP) and in Node tests.
 
 /**
- * @typedef {{ xp: number, n: number, ok: number, nu: number, q: number, a?: number, goal?: boolean }} DayStats
- *   xp earned, reviews, reviews remembered, new cards seen, quests finished, cards written.
+ * @typedef {{ xp: number, n: number, ok: number, nu: number, q: number, a?: number, rv?: number, goal?: boolean }} DayStats
+ *   xp earned, reviews, reviews remembered, new cards seen, quests finished, cards written,
+ *   due reviews answered (what the daily review cap counts).
  * @typedef {{ count: number, best: number, lastDay: string|null, freezes: number, frozen: string[] }} Streak
  * @typedef {{
  *   xp: number, retroXp: number, goal: number, newPerDay: number, retention: number,
  *   days: Record<string, DayStats>, streak: Streak, bestCombo: number, reviews: number,
  *   badges: Record<string, number>, accepted: Record<string, string>,
- *   paid: Record<string, number>, bonusNew?: Record<string, number>
+ *   paid: Record<string, number>, bonusNew?: Record<string, number>,
+ *   reviewsPerDay: number, bonusRev?: Record<string, number>,
+ *   decksOff: Record<string, number>, deckTopic: Record<string, number>
  * }} GameState
  *   accepted: homework card id -> the local day it was accepted.
  *   paid: deliverable key -> 1 once its XP has been paid (so un-ticking and
- *   re-ticking never pays twice). bonusNew: {day: extra new cards asked for}.
+ *   re-ticking never pays twice). bonusNew / bonusRev: {day: extra new cards /
+ *   reviews asked for}. reviewsPerDay: cap on due reviews dealt in a day.
+ *   decksOff: imported decks that are paused. deckTopic: imported deck -> topic id.
  */
 
 /** The reward table. One place, so the migration and the live game agree. */
@@ -39,6 +44,7 @@ export const XP = Object.freeze({
 export const GOAL_CHOICES = Object.freeze([50, 100, 150, 250]);
 export const NEW_PER_DAY_CHOICES = Object.freeze([0, 5, 8, 12, 20]);
 export const RETENTION_CHOICES = Object.freeze([0.85, 0.9, 0.95]);
+export const REVIEWS_PER_DAY_CHOICES = Object.freeze([25, 50, 100, 200, 9999]);
 export const MAX_FREEZES = 2;
 export const DAYS_KEPT = 400;
 
@@ -54,6 +60,7 @@ export function defaultGame() {
     xp: 0, retroXp: 0, goal: 100, newPerDay: 8, retention: 0.9,
     days: {}, streak: { count: 0, best: 0, lastDay: null, freezes: 0, frozen: [] },
     bestCombo: 0, reviews: 0, badges: {}, accepted: {}, paid: {},
+    reviewsPerDay: 50, decksOff: {}, deckTopic: {},
   };
 }
 

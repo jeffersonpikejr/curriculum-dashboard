@@ -11,13 +11,17 @@ import { getActiveBookEntries } from '../core/plan.js';
 import { P } from '../core/state.js';
 import { S, saveUiState } from '../core/ui-state.js';
 import { escapeHtml, plural, richText } from '../core/util.js';
-import { allCards, cardById, deleteCustomCard, hudState, isUnlocked, libraryCounts, retentionRate, reviewForecast, setGameSetting, setSuspended, topicMastery, updateCustomCard } from '../game/session.js';
+import { sanitizeHtml } from '../anki/sanitize.js';
+import { refileImported, removeImportedDeck } from '../core/decks.js';
+import { allCards, cardById, deckStats, deleteCustomCard, hudState, isUnlocked, libraryCounts, setDeckOption, retentionRate, reviewForecast, setGameSetting, setSuspended, topicMastery, updateCustomCard } from '../game/session.js';
 import { intervalLabel, isLearning, isMature, statusLabel } from '../game/srs.js';
-import { BADGES, GOAL_CHOICES, NEW_PER_DAY_CHOICES, RETENTION_CHOICES, addDays, xpForLevel } from '../game/xp.js';
+import { BADGES, GOAL_CHOICES, NEW_PER_DAY_CHOICES, RETENTION_CHOICES, REVIEWS_PER_DAY_CHOICES, addDays, xpForLevel } from '../game/xp.js';
 import { renderBookProgress } from '../views/books.js';
 import { SFX, haptic, unlockAudio } from './feedback.js';
 import { ICON } from './icons.js';
 import { openModal, toast } from './chrome.js';
+import { hydrateImages } from './deck.js';
+import { openImport } from './import.js';
 import { openSheet } from './sheets.js';
 import { render } from './shell.js';
 
@@ -57,13 +61,13 @@ function libRows() {
   const rows = [];
   for (const c of allCards()) {
     const e = P.srs[c.id];
-    const locked = !e && c.kind !== 'custom' && !isUnlocked(c);
+    const locked = !e && c.kind !== 'custom' && c.kind !== 'anki' && !isUnlocked(c);
     const suspended = !!(e && e.x);
     const due = !!e && !suspended && e.st !== 0 && (isLearning(e) ? e.d <= now : day(e.d) <= today);
     if (f === 'due' && !due) continue;
     if (f === 'learning' && !(e && !suspended && isLearning(e))) continue;
     if (f === 'new' && !(!e && !locked)) continue;
-    if (f === 'mine' && c.kind !== 'custom') continue;
+    if (f === 'mine' && c.kind !== 'custom' && c.kind !== 'anki') continue;
     if (f === 'suspended' && !suspended) continue;
     if (f === 'locked' && !locked) continue;
     if (f === 'all' && locked) continue;
@@ -75,23 +79,85 @@ function libRows() {
   return rows;
 }
 
+const LIB_GROUP_MAX = 60;
+
 function libListHtml() {
   const rows = libRows();
-  if (!rows.length) return `<div class="tw-empty">${S.cardQuery ? 'No card matches that search.' : S.cardFilter === 'mine' ? 'You have not written a card yet. The + button on the deck adds one.' : 'No cards here.'}</div>`;
+  if (!rows.length) return `<div class="tw-empty">${S.cardQuery ? 'No card matches that search.' : S.cardFilter === 'mine' ? 'You have not written or imported a card yet. The + button on the deck adds one.' : 'No cards here.'}</div>`;
+  // Built-in and hand-written cards group by topic; imported cards by their deck.
   const groups = new Map();
-  rows.forEach(r => { const k = r.c.topic || 0; if (!groups.has(k)) groups.set(k, []); groups.get(k).push(r); });
-  const order = [...T.map(t => t.id), 0].filter(id => groups.has(id));
-  return order.map(id => {
-    const t = T.find(x => x.id === id);
-    return `<div class="lib-group"><div class="lib-head"><span class="dot" style="background:${t ? t.color : 'var(--brass)'}"></span>${escapeHtml(t ? t.title : 'General')}<span>${groups.get(id).length}</span></div>
-      ${groups.get(id).map(r => `<button class="lib-row" data-card="${escapeHtml(r.c.id)}"><span class="lib-front">${escapeHtml(r.c.front.replace(/\*/g, ''))}</span><span class="lib-status ${r.cls}">${r.status}</span></button>`).join('')}</div>`;
+  rows.forEach(r => { const k = r.c.kind === 'anki' ? 'd:' + r.c.deck : 't:' + (r.c.topic || 0); if (!groups.has(k)) groups.set(k, []); groups.get(k).push(r); });
+  const order = [...T.map(t => 't:' + t.id), 't:0', ...[...groups.keys()].filter(k => k.startsWith('d:')).sort()].filter(k => groups.has(k));
+  const narrowed = !!S.cardQuery.trim() || S.cardFilter !== 'all';
+  return order.map(key => {
+    const list = groups.get(key);
+    const t = key.startsWith('t:') ? T.find(x => x.id === +key.slice(2)) : null;
+    const name = key.startsWith('d:') ? key.slice(2) : (t ? t.title : 'General');
+    const color = key.startsWith('d:') ? (list[0].c.color || 'var(--brass)') : (t ? t.color : 'var(--brass)');
+    const shown = list.slice(0, LIB_GROUP_MAX);
+    const body = `${shown.map(r => `<button class="lib-row" data-card="${escapeHtml(r.c.id)}"><span class="lib-front">${escapeHtml(r.c.front.replace(/\*/g, '').replace(/\n/g, ' · ') || '(image)')}</span><span class="lib-status ${r.cls}">${r.status}</span></button>`).join('')}
+      ${list.length > shown.length ? `<div class="lib-more">Showing ${shown.length} of ${list.length}. Search or filter to narrow it down.</div>` : ''}`;
+    const head = `<span class="dot" style="background:${color}"></span><span class="lib-name">${escapeHtml(name)}</span><span>${list.length}</span>`;
+    // A long imported deck stays folded until asked for, or until a search has narrowed it.
+    return key.startsWith('d:') && !narrowed
+      ? `<details class="lib-group lib-fold"><summary class="lib-head">${head}</summary>${body}</details>`
+      : `<div class="lib-group"><div class="lib-head">${head}</div>${body}</div>`;
   }).join('');
+}
+
+function decksHtml() {
+  const decks = deckStats();
+  return `
+    <div class="sec-title">Decks from Anki ${decks.length ? `<span class="sec-count">${decks.length}</span>` : ''}</div>
+    ${decks.length ? `<div class="set-list">${decks.map(d => `
+      <div class="set-row deck-row">
+        <button class="deck-open" data-deck="${escapeHtml(d.top)}"><i class="dot" style="background:${d.topic ? `var(--t${d.topic})` : d.color}"></i><span><b>${escapeHtml(d.top)}</b><em>${d.cards.toLocaleString('en-US')} cards · ${d.due} due · ${d.fresh} new · ${d.mature} kept</em></span></button>
+        <input type="checkbox" class="switch" data-deck-on="${escapeHtml(d.top)}" ${d.paused ? '' : 'checked'} aria-label="Deal cards from ${escapeHtml(d.top)}">
+      </div>`).join('')}</div>` : ''}
+    <button class="btn-wide btn-quiet lib-import" data-import>Import an Anki deck</button>`;
+}
+
+function openDeckSheet(top) {
+  const d = deckStats().find(x => x.top === top);
+  if (!d) return;
+  let topic = d.topic;
+  const chips = () => [{ id: 0, short: 'No topic' }, ...T].map(t => `<button type="button" class="chip ${topic === t.id ? 'on' : ''}" data-topic="${t.id}" style="--tc:${t.id ? `var(--t${t.id})` : 'var(--brass)'}">${escapeHtml(t.short || t.title)}</button>`).join('');
+  openSheet({
+    title: top, cls: 'sheet-card',
+    html: `
+      <div class="card-facts">${d.cards.toLocaleString('en-US')} cards: ${d.seen} met, ${d.mature} with a three-week memory, ${d.due} due, ${d.fresh} new.</div>
+      <div class="field" style="margin-top:14px"><span>File it under a topic (colours the cards, counts toward that topic)</span></div>
+      <div class="chips" id="dk-topics">${chips()}</div>
+      <div class="sheet-actions"><button class="btn-wide btn-quiet btn-danger" data-do="remove">Remove this deck from the device</button></div>
+      <p class="set-help">Removing a deck deletes its cards and images here. Your review history for them stays in your save, so importing the deck again picks up where you left off.</p>`,
+    onMount: (el, close) => {
+      el.addEventListener('click', async ev => {
+        const tb = /** @type {HTMLElement|null} */ (/** @type {Element} */ (ev.target).closest('[data-topic]'));
+        if (tb) {
+          topic = +(tb.dataset.topic || 0);
+          setDeckOption(top, 'topic', topic);
+          refileImported();
+          const box = el.querySelector('#dk-topics'); if (box) box.innerHTML = chips();
+          return;
+        }
+        if (!/** @type {Element} */ (ev.target).closest('[data-do="remove"]')) return;
+        if (!confirm(`Remove "${top}" (${d.cards} cards) from this device?`)) return;
+        await removeImportedDeck(top);
+        close();
+        render();
+        toast('Deck removed');
+      });
+    },
+    onClose: () => render(),
+  });
 }
 
 export function cardsHtml() {
   const n = libraryCounts();
   return `
     <div class="page-lede">${n.total} cards: ${n.seen} met, ${n.mature} with a three-week memory${n.locked ? `, ${n.locked} waiting for their week` : ''}${n.own ? `, ${n.own} your own` : ''}.</div>
+    ${decksHtml()}
+    <div class="sec-title">All cards</div>
     <div class="lib-top">
       <input type="search" class="form-input" id="lib-q" placeholder="Search the cards" value="${escapeHtml(S.cardQuery)}" autocomplete="off" enterkeyhint="search">
       <div class="chips chips-scroll" id="lib-filters">${LIB_FILTERS.map(([k, label]) => `<button class="chip ${S.cardFilter === k ? 'on' : ''}" data-filter="${k}">${label}</button>`).join('')}</div>
@@ -122,14 +188,15 @@ function openCardSheet(id) {
           <button class="btn-wide btn-quiet" data-do="suspend">${e && e.x ? 'Bring back' : 'Suspend'}</button>
           <button class="btn-wide btn-brass" data-do="save">Save</button>
         </div>` : `
-        <div class="cs-q">${richText(c.front)}</div>
+        <div class="cs-q${c.frontHtml ? ' rich' : ''}">${c.frontHtml ? sanitizeHtml(c.frontHtml) : richText(c.front)}</div>
         ${c.hint ? `<div class="cs-hint">${escapeHtml(c.hint)}</div>` : ''}
         ${c.backLabel ? `<div class="cs-hint">${escapeHtml(c.backLabel)}</div>` : ''}
-        <div class="cs-a">${richText(c.back)}</div>
+        <div class="cs-a${c.backHtml ? ' rich' : ''}">${c.backHtml ? sanitizeHtml(c.backHtml) : richText(c.back)}</div>
         ${c.note ? `<div class="cs-note">${richText(c.note)}</div>` : ''}
         <div class="card-facts">${facts}</div>
         <div class="sheet-actions"><button class="btn-wide btn-quiet" data-do="suspend">${e && e.x ? 'Bring this card back' : 'Suspend this card'}</button></div>`,
     onMount: (el, close) => {
+      hydrateImages(el);
       el.addEventListener('click', ev => {
         const tb = /** @type {HTMLElement|null} */ (/** @type {Element} */ (ev.target).closest('[data-topic]'));
         if (tb) { topic = +(tb.dataset.topic || 0); const box = el.querySelector('#ce-topics'); if (box) box.innerHTML = chips(); return; }
@@ -172,6 +239,7 @@ export function progressHtml() {
   const fcMax = Math.max(1, ...fc.map(f => f.n));
   const wd = iso => new Date(iso + 'T12:00:00').toLocaleDateString('en-US', { weekday: 'narrow' });
   const mastery = topicMastery();
+  const decks = deckStats();
   return `
     <section class="prog-hero">
       <div class="prog-ring">
@@ -210,6 +278,14 @@ export function progressHtml() {
         <span class="mastery-bar"><i style="width:${m.total ? Math.round(100 * m.seen / m.total) : 0}%;background:color-mix(in srgb, var(--t${m.id}) 38%, transparent)"></i><u style="width:${Math.round(m.pct * 100)}%;background:var(--t${m.id})"></u></span>
         <span class="mastery-n">${m.mature}/${m.total}</span>
       </button>`).join('')}</div>
+    ${decks.length ? `<div class="sec-title">Memory by deck</div>
+    <div class="mastery">${decks.map(d => `
+      <div class="mastery-row">
+        <span class="dot" style="background:${d.topic ? `var(--t${d.topic})` : d.color}"></span>
+        <span class="mastery-name">${escapeHtml(d.top)}</span>
+        <span class="mastery-bar"><i style="width:${d.cards ? Math.round(100 * d.seen / d.cards) : 0}%;background:color-mix(in srgb, ${d.color} 38%, transparent)"></i><u style="width:${d.cards ? Math.round(100 * d.mature / d.cards) : 0}%;background:${d.color}"></u></span>
+        <span class="mastery-n">${d.mature}/${d.cards}</span>
+      </div>`).join('')}</div>` : ''}
     <p class="dim prog-note">Solid bar: cards with a three-week memory. Faint bar: cards you have met.</p>
     <div class="sec-title">Badges <span class="sec-count">${Object.keys(g.badges).length} of ${BADGES.length}</span></div>
     <div class="awards">${BADGES.map(b => `<div class="award ${g.badges[b.id] ? 'earned' : ''}"><b>${escapeHtml(b.name)}</b><span>${escapeHtml(b.how)}</span></div>`).join('')}</div>`;
@@ -227,6 +303,9 @@ export function settingsHtml() {
     <div class="sec-title">New cards a day</div>
     ${seg('newPerDay', NEW_PER_DAY_CHOICES, g.newPerDay, v => (v === 0 ? 'None' : `${v}`))}
     <p class="set-help">Each new card comes back several times in its first weeks. Your own cards are always dealt the day you write them.</p>
+    <div class="sec-title">Reviews a day</div>
+    ${seg('reviewsPerDay', REVIEWS_PER_DAY_CHOICES, g.reviewsPerDay, v => (v >= 9999 ? 'All' : `${v}`))}
+    <p class="set-help">The most due reviews dealt in a day, longest-overdue first. A backlog is worked down at this pace; the end of the deck offers more when you want them.</p>
     <div class="sec-title">Target recall</div>
     ${seg('retention', RETENTION_CHOICES, g.retention, v => `${Math.round(v * 100)}%`)}
     <p class="set-help">How sure you want to be of each card when it comes due. Higher means shorter gaps and more reviews. Scheduling is FSRS-6.</p>
@@ -257,7 +336,17 @@ export function bindPages() {
       const f = /** @type {HTMLElement|null} */ (/** @type {Element} */ (e.target).closest('[data-filter]'));
       if (f) { S.cardFilter = f.dataset.filter || 'all'; render(); return; }
       const c = /** @type {HTMLElement|null} */ (/** @type {Element} */ (e.target).closest('[data-card]'));
-      if (c && c.dataset.card) openCardSheet(c.dataset.card);
+      if (c && c.dataset.card) { openCardSheet(c.dataset.card); return; }
+      if (/** @type {Element} */ (e.target).closest('[data-import]')) { openImport(); return; }
+      const dk = /** @type {HTMLElement|null} */ (/** @type {Element} */ (e.target).closest('[data-deck]'));
+      if (dk && dk.dataset.deck) openDeckSheet(dk.dataset.deck);
+    });
+    content.addEventListener('change', e => {
+      const t = /** @type {HTMLInputElement} */ (e.target);
+      if (!t || !t.dataset || !t.dataset.deckOn) return;
+      setDeckOption(t.dataset.deckOn, 'paused', !t.checked);
+      SFX.tap(); haptic('light');
+      toast(t.checked ? 'Deck is back in play' : 'Deck paused. Its cards keep their schedule.');
     });
   } else if (S.tab === 'settings') {
     content.addEventListener('click', e => {

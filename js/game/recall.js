@@ -14,7 +14,7 @@
 // which a card may be introduced: nothing asks about a block before its week.
 
 /**
- * @typedef {'author'|'canon'|'track'|'tracks'|'practice'|'rule'|'chapter'|'chapters'|'prompt'|'cluster'|'concept'|'custom'} CardKind
+ * @typedef {'author'|'canon'|'track'|'tracks'|'practice'|'rule'|'chapter'|'chapters'|'prompt'|'cluster'|'concept'|'custom'|'anki'} CardKind
  * @typedef {{
  *   id: string, kind: CardKind, topic: number,
  *   kicker: string,      // small label above the question
@@ -26,6 +26,10 @@
  *   at: number,          // unlock week index
  *   weight: number,      // share of the new-card mix (higher = sooner)
  *   self?: boolean,      // self-graded free recall (no single right answer)
+ *   frontHtml?: string, backHtml?: string, // an imported card: sanitized HTML faces (front/back hold the plain text)
+ *   whole?: boolean,     // imported: the back is the complete answer side (cloze), so the question is not repeated above it
+ *   rank?: number,       // imported: fixed place in the new-card order (-1..0), instead of the weighted shuffle
+ *   deck?: string, deckPath?: string, color?: string, // imported: top-level deck, full deck path, the deck's colour
  * }} RecallCard
  */
 

@@ -15,7 +15,9 @@ import { P } from '../core/state.js';
 import { S } from '../core/ui-state.js';
 import { escapeHtml, fitClass, plural, reducedMotion, richText } from '../core/util.js';
 import { getHomework } from '../core/homework.js';
-import { RUN, acceptQuest, addBonusNew, buildQueue, canUndo, cardById, comingUp, completeQuest, deferQuest, finishRun, gradeCard, hudState, reviewAhead, undoLast } from '../game/session.js';
+import { sanitizeHtml } from '../anki/sanitize.js';
+import { mediaUrl } from '../core/decks.js';
+import { RUN, acceptQuest, addBonusNew, addBonusReviews, buildQueue, canUndo, cardById, comingUp, completeQuest, deferQuest, finishRun, gradeCard, hudState, reviewAhead, undoLast } from '../game/session.js';
 import { AGAIN, EASY, GOOD, HARD, preview } from '../game/srs.js';
 import { XP, readingXp } from '../game/xp.js';
 import { SFX, haptic, unlockAudio } from './feedback.js';
@@ -91,8 +93,8 @@ function recallHtml(c, phase) {
     <div class="card-inner">
       <div class="face face-front">
         ${kicker}
-        <div class="card-main">
-          <div class="card-q ${fitClass(c.front)}">${richText(c.front)}</div>
+        <div class="card-main${c.frontHtml ? ' card-scroll' : ''}">
+          <div class="card-q ${fitClass(c.front)}${c.frontHtml ? ' rich' : ''}">${c.frontHtml ? sanitizeHtml(c.frontHtml) : richText(c.front)}</div>
           ${c.hint ? `<div class="card-hint">${escapeHtml(c.hint)}</div>` : ''}
         </div>
         <div class="card-foot">Tap to turn</div>
@@ -100,9 +102,9 @@ function recallHtml(c, phase) {
       <div class="face face-back">
         ${kicker}
         <div class="card-main card-scroll">
-          <div class="card-q-small">${richText(c.front)}</div>
+          ${c.whole ? '' : `<div class="card-q-small${c.frontHtml ? ' rich' : ''}">${c.frontHtml ? sanitizeHtml(c.frontHtml) : richText(c.front)}</div>`}
           ${c.backLabel ? `<div class="card-back-label">${escapeHtml(c.backLabel)}</div>` : ''}
-          <div class="card-a ${fitClass(c.back)}">${richText(c.back)}</div>
+          <div class="card-a ${fitClass(c.back)}${c.backHtml ? ' rich' : ''}">${c.backHtml ? sanitizeHtml(c.backHtml) : richText(c.back)}</div>
           ${c.note ? `<div class="card-note">${richText(c.note)}</div>` : ''}
         </div>
       </div>
@@ -148,9 +150,22 @@ function cardEl(item) {
   const topic = item.type === 'quest' ? item.quest.topic : (item.card ? item.card.topic : 0);
   el.className = 'card ' + (item.type === 'quest' ? 'card-quest' : 'card-recall');
   el.dataset.id = item.id;
-  el.style.setProperty('--tc', tc(topic));
+  el.style.setProperty('--tc', item.card && item.card.color && !topic ? item.card.color : tc(topic));
   el.innerHTML = item.type === 'quest' ? questHtml(item.quest) : recallHtml(/** @type {any} */ (item.card), item.phase);
+  hydrateImages(el);
   return el;
+}
+
+/** Imported cards name their images; the files are on the device. Fill them in as they load. */
+export function hydrateImages(root) {
+  if (!root || !root.querySelectorAll) return;
+  root.querySelectorAll('img[data-ak-src]').forEach(img => {
+    const el = /** @type {HTMLImageElement} */ (img);
+    mediaUrl(el.dataset.akSrc || '').then(url => {
+      if (url) { el.src = url; el.addEventListener('load', () => { const card = el.closest('.card'); if (card) markScroll(card); }, { once: true }); }
+      else el.remove();
+    });
+  });
 }
 
 // ── STACK ──
@@ -212,8 +227,7 @@ export function syncStack(o) {
 
 /** Let a long answer scroll inside the card instead of being cut off. */
 function markScroll(el) {
-  const sc = el.querySelector('.card-scroll');
-  if (sc) sc.classList.toggle('is-scroll', sc.scrollHeight > sc.clientHeight + 4);
+  el.querySelectorAll('.card-scroll').forEach(sc => sc.classList.toggle('is-scroll', sc.scrollHeight > sc.clientHeight + 4));
 }
 
 // ── SESSION END ──
@@ -238,6 +252,7 @@ function doneHtml() {
         <div><b>${RUN.best}</b><span>best combo</span></div>
       </div>` : ''}
       ${!h.goal.met ? `<div class="done-line">${h.goal.target - h.goal.xp} XP to today's goal${h.streak.count ? ` and day ${h.streak.count + 1} of your streak` : ''}.</div>` : `<div class="done-line">${h.streak.count > 1 ? `${h.streak.count} days in a row.` : 'Day one of a new streak.'}</div>`}
+      ${up.backlog ? `<div class="done-next">${plural(up.backlog, 'more review')} ${up.backlog === 1 ? 'is' : 'are'} due, held for tomorrow by your daily limit.</div>` : ''}
       ${next ? `<div class="done-next">${next}</div>` : ''}
       ${quests.length ? `<button class="done-quests" data-open="quests">${ICON.flag}<span>${plural(quests.length, 'quest')} accepted today, waiting to be finished</span>${ICON.chevron}</button>` : ''}
     </div>`;
@@ -250,10 +265,14 @@ function renderActions() {
   if (!_top) {
     const up = comingUp();
     bar.className = 'actions actions-done';
-    bar.innerHTML = `
-      ${up.unlockedNew ? `<button class="btn-wide btn-brass" data-act="more-new">Learn 5 more new cards</button>` : ''}
-      ${up.dueTomorrow + up.later ? `<button class="btn-wide ${up.unlockedNew ? 'btn-quiet' : 'btn-brass'}" data-act="ahead">Review ahead</button>` : ''}
-      ${!up.unlockedNew && !(up.dueTomorrow + up.later) ? `<button class="btn-wide btn-brass" data-act="add">Write a card of your own</button>` : ''}`;
+    // At most two offers: a held-back backlog first, then new cards, then reviewing ahead.
+    const offers = [
+      up.backlog ? `<button class="btn-wide" data-act="more-rev">Review ${Math.min(25, up.backlog)} more (${up.backlog} waiting)</button>` : '',
+      up.unlockedNew ? `<button class="btn-wide" data-act="more-new">Learn 5 more new cards</button>` : '',
+      !up.backlog && up.dueTomorrow + up.later ? `<button class="btn-wide" data-act="ahead">Review ahead</button>` : '',
+    ].filter(Boolean).slice(0, 2);
+    if (!offers.length) offers.push(`<button class="btn-wide" data-act="add">Write a card of your own</button>`);
+    bar.innerHTML = offers.map((b, i) => b.replace('class="btn-wide"', `class="btn-wide ${i ? 'btn-quiet' : 'btn-brass'}"`)).join('');
     return;
   }
   if (_top.type === 'quest') {
@@ -438,6 +457,10 @@ function act(dir, from) {
     else if (grade === EASY) { SFX.easy(res.combo); haptic('light'); }
     else { SFX.good(res.combo); haptic('light'); }
     flyOut(el, dir, f);
+    // The same card can be dealt straight back (a learning step with nothing
+    // else left): it must arrive face down, not remembered as turned over.
+    _flipped = false;
+    _top = null;
     showCombo(res.combo, res.mult, grade === AGAIN);
     celebrate(res, el);
     afterAction();
@@ -616,6 +639,7 @@ export function mountDeck() {
     if (a === 'flip') flip();
     else if (a === 'left' || a === 'right' || a === 'up' || a === 'down') act(a);
     else if (a === 'more-new') { const n = addBonusNew(5); SFX.open(); syncStack({ entering: 'dealing' }); if (!n) toast('No more new cards are unlocked yet'); }
+    else if (a === 'more-rev') { addBonusReviews(25); SFX.open(); syncStack({ entering: 'dealing' }); }
     else if (a === 'ahead') { const n = reviewAhead(10); SFX.open(); syncStack({ entering: 'dealing' }); if (!n) toast('Nothing to review ahead'); }
     else if (a === 'add') openAddCard();
   });

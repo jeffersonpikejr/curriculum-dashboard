@@ -80,8 +80,8 @@ export function renderThisWeek() {
         </div>
         <div class="rebalance-banner-actions">
           ${shelf.inPlan.length > 2
-            ? '<button class="btn btn-small btn-primary" data-shelf-open>📚 Right-size</button>'
-            : '<button class="btn btn-small btn-primary" data-modal="autobalance">⚖ Rebalance</button>'}
+            ? '<button class="btn btn-small btn-primary" data-shelf-open>Right-size</button>'
+            : '<button class="btn btn-small btn-primary" data-modal="autobalance">Rebalance</button>'}
           <button class="btn btn-small btn-ghost" id="ab-snooze" title="Hide until next curriculum week">Snooze</button>
         </div>
       </div>
@@ -177,7 +177,7 @@ export function renderShelfPanel(activeCount) {
   return `
     <details class="shelf-panel" id="shelf-details" data-rendered-open="${open ? 1 : 0}"${open ? ' open' : ''}>
       <summary class="shelf-summary">
-        <span>📚 Now &amp; Shelf</span>
+        <span>Now &amp; Shelf</span>
         <span class="shelf-counts">Now ${inPlan.length} · Shelf ${shelved.length}${over}</span>
       </summary>
       <div class="shelf-body">

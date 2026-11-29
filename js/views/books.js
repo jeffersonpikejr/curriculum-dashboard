@@ -22,7 +22,7 @@ export function renderBookProgress(bookKey, book) {
     endIdx = em * 4 + ew;
     startIdx = sm * 4 + sw;
   } catch (e) {
-    return `<div class="reading-progress">⚠ Invalid scheduling for ${escapeHtml(book.title || bookKey)}</div>`;
+    return `<div class="reading-progress">Invalid scheduling for ${escapeHtml(book.title || bookKey)}</div>`;
   }
 
   const isComplete = isBookComplete(bookKey);

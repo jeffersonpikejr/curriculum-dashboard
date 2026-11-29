@@ -162,6 +162,9 @@ export function normalizePersistent(merged) {
   if (!_isMap(g.badges)) g.badges = {};
   if (!_isMap(g.accepted)) g.accepted = {};
   if (!_isMap(g.paid)) g.paid = {};
+  g.reviewsPerDay = _num(g.reviewsPerDay, 0) > 0 ? g.reviewsPerDay : gd.reviewsPerDay;
+  if (!_isMap(g.decksOff)) g.decksOff = {};
+  if (!_isMap(g.deckTopic)) g.deckTopic = {};
   return merged;
 }
 

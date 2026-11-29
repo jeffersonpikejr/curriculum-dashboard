@@ -52,7 +52,7 @@ export function confetti(opts) {
   canvas.className = 'confetti';
   document.body.appendChild(canvas);
   ctx.scale(dpr, dpr);
-  const colors = o.colors || ['#F2B84B', '#3CCB8C', '#5AA9FF', '#F0627A', '#FBF7EE', '#B79CFF'];
+  const colors = o.colors || ['#c8a55a', '#e9e0cc', '#b3261e', '#6fa482', '#d9bb73', '#efe6d0'];
   const n = Math.min(CONFETTI_MAX, o.count || 70);
   const ox = (o.x == null ? 0.5 : o.x) * W, oy = (o.y == null ? 0.3 : o.y) * H;
   const parts = Array.from({ length: n }, (_, i) => {

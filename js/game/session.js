@@ -6,7 +6,8 @@
 // these and animates the result; tests call them directly.
 import { BOOK_PROGRESS, CURRENT_MONTH_IDX, CURRENT_WEEK_OF_MONTH, MF, MY, SYNTOPIC_CLUSTERS, T } from '../data.js';
 import { localDayKey, todayIso } from '../core/dates.js';
-import { P, savePersistent } from '../core/state.js';
+import { deckPaused, importedCards, importedDecks } from '../core/decks.js';
+import { P, savePersistent, snapshotBefore } from '../core/state.js';
 import { acceptCard, cardStopPage, completeCard, deferCard, getHomework, getTodayCards, undoCardAction } from '../core/homework.js';
 import { generateCards, newCardRank } from './recall.js';
 import { SEED_CARDS } from './seed-cards.js';
@@ -46,11 +47,16 @@ export function customCardList() {
   }));
 }
 
-export function allCards() { return [...customCardList(), ...builtinCards()]; }
+/** Every card: your own, the built-in ones, and decks imported from Anki (paused decks included). */
+export function allCards() { return [...customCardList(), ...builtinCards(), ...importedCards()]; }
+/** @param {RecallCard} c true when the card belongs to an imported deck that is paused */
+export function isPaused(c) { return c.kind === 'anki' && deckPaused(c.deck || ''); }
 /** @param {string} id */
 export function cardById(id) { return allCards().find(c => c.id === id) || null; }
 /** @param {RecallCard} c */
 export function isUnlocked(c) { return c.at <= curriculumWeekIdx(); }
+/** Place in the new-card order: an imported deck keeps its own order, the rest is a weighted shuffle. */
+const newRank = c => (typeof c.rank === 'number' ? c.rank : newCardRank(c));
 
 // ── THIS RUN (in memory: resets on reload, never synced) ──
 // sinceQuest counts recall cards graded since a challenge card was last on top.
@@ -88,6 +94,9 @@ export function undoLast() {
 
 // ── THE QUEUE ──
 const bonusNewToday = today => (P.game.bonusNew && +P.game.bonusNew[today]) || 0;
+const bonusRevToday = today => (P.game.bonusRev && +P.game.bonusRev[today]) || 0;
+/** Due reviews held back by today's cap, as of the last buildQueue(). */
+export const QUEUE_INFO = { backlog: 0 };
 
 /**
  * What the deck holds right now, top card first. Rebuilt from state after
@@ -111,9 +120,10 @@ export function buildQueue(now, pinId) {
   /** @type {QueueItem[]} */ const reviews = [];
   /** @type {RecallCard[]} */ const fresh = [];
   /** @type {RecallCard[]} */ const freshOwn = [];
+  /** @type {QueueItem[]} */ const pulled = [];
   for (const card of allCards()) {
     const e = srs[card.id];
-    if (e && e.x) continue;
+    if ((e && e.x) || isPaused(card)) continue;
     if (!e) {
       if (card.kind === 'custom') freshOwn.push(card);
       else if (isUnlocked(card)) fresh.push(card);
@@ -122,19 +132,28 @@ export function buildQueue(now, pinId) {
     if (isLearning(e)) {
       if (e.d <= t) learnDue.push({ id: card.id, type: 'recall', card, phase: 'learning' });
       else if (e.d <= t + LEARN_AHEAD_MS) learnSoon.push({ id: card.id, type: 'recall', card, phase: 'learning' });
-    } else if (isReview(e) && (localDayKey(e.d) <= today || aheadSet.has(card.id))) {
-      reviews.push({ id: card.id, type: 'recall', card, phase: 'review' });
+    } else if (isReview(e)) {
+      if (localDayKey(e.d) <= today) reviews.push({ id: card.id, type: 'recall', card, phase: 'review' });
+      else if (aheadSet.has(card.id)) pulled.push({ id: card.id, type: 'recall', card, phase: 'review' });
     }
   }
   const due = id => srs[id].d;
   learnDue.sort((a, b) => due(a.id) - due(b.id));
   learnSoon.sort((a, b) => due(a.id) - due(b.id));
   reviews.sort((a, b) => due(a.id) - due(b.id) || (a.id < b.id ? -1 : 1));
+  // A daily cap on due reviews, longest-overdue first: a backlog (a deck just
+  // imported, a week away) is worked down at a steady rate instead of landing
+  // as a wall. Reviews pulled ahead on request are not counted against it.
+  const capLeft = Math.max(0, P.game.reviewsPerDay + bonusRevToday(today) - (+dayStats(P.game, today).rv || 0));
+  QUEUE_INFO.backlog = Math.max(0, reviews.length - capLeft);
+  reviews.length = Math.min(reviews.length, capLeft);
+  pulled.sort((a, b) => due(a.id) - due(b.id));
+  reviews.push(...pulled);
 
   // New cards: your own always come in; the rest up to today's allowance.
   const seenToday = dayStats(P.game, today).nu;
   const allowance = Math.max(0, P.game.newPerDay + bonusNewToday(today) - seenToday);
-  fresh.sort((a, b) => newCardRank(a) - newCardRank(b) || (a.id < b.id ? -1 : 1));
+  fresh.sort((a, b) => newRank(a) - newRank(b) || (a.id < b.id ? -1 : 1));
   /** @type {QueueItem[]} */
   const news = [...freshOwn, ...fresh.slice(0, Math.max(0, allowance - freshOwn.length))]
     .map(card => ({ id: card.id, type: /** @type {const} */ ('recall'), card, phase: /** @type {const} */ ('new') }));
@@ -167,14 +186,15 @@ export function comingUp(now) {
   const t = typeof now === 'number' ? now : Date.now();
   const tomorrow = addDays(todayIso(), 1);
   let nextLearn = 0, dueTomorrow = 0, later = 0;
-  const known = new Set(allCards().map(c => c.id));
+  const known = new Set(allCards().filter(c => !isPaused(c)).map(c => c.id));
   for (const [id, e] of Object.entries(P.srs)) {
     if (e.x || !known.has(id)) continue;
     if (isLearning(e) && e.d > t) nextLearn = nextLearn ? Math.min(nextLearn, e.d) : e.d;
     else if (isReview(e)) { if (localDayKey(e.d) === tomorrow) dueTomorrow++; else if (localDayKey(e.d) > tomorrow) later++; }
   }
-  const unlockedNew = allCards().filter(c => !P.srs[c.id] && (c.kind === 'custom' || isUnlocked(c))).length;
-  return { nextLearn, nextLearnIn: nextLearn ? intervalLabel(nextLearn - t) : '', dueTomorrow, later, unlockedNew };
+  const unlockedNew = allCards().filter(c => !P.srs[c.id] && !isPaused(c) && (c.kind === 'custom' || isUnlocked(c))).length;
+  buildQueue(t);
+  return { nextLearn, nextLearnIn: nextLearn ? intervalLabel(nextLearn - t) : '', dueTomorrow, later, unlockedNew, backlog: QUEUE_INFO.backlog };
 }
 
 // ── BADGES ──
@@ -219,6 +239,7 @@ export function gradeCard(id, grade, now) {
   RUN.xp += xp;
   const d = dayStats(g, today);
   d.n++; if (remembered) d.ok++; if (isNew) d.nu++;
+  if (isReview(prev) && localDayKey(/** @type {any} */ (prev).d) <= today) d.rv = (+d.rv || 0) + 1;
   g.reviews++;
   g.bestCombo = Math.max(g.bestCombo, RUN.combo);
   const award = awardXp(g, today, xp);
@@ -308,10 +329,19 @@ export function addBonusNew(n) {
   return buildQueue().filter(q => q.phase === 'new').length;
 }
 
+/** Raise today's cap on due reviews: work down more of a backlog now. Returns how many more are dealt. */
+export function addBonusReviews(n) {
+  const today = todayIso(), g = P.game;
+  const before = buildQueue().filter(q => q.phase === 'review').length;
+  g.bonusRev = { [today]: bonusRevToday(today) + Math.max(0, Math.floor(n)) };
+  savePersistent();
+  return buildQueue().filter(q => q.phase === 'review').length - before;
+}
+
 /** Pull the next `n` reviews forward into today (FSRS accounts for the early review). */
 export function reviewAhead(n) {
   const today = todayIso();
-  const known = new Map(allCards().map(c => [c.id, c]));
+  const known = new Map(allCards().filter(c => !isPaused(c)).map(c => [c.id, c]));
   const upcoming = Object.entries(P.srs)
     .filter(([id, e]) => known.has(id) && !e.x && isReview(e) && localDayKey(e.d) > today)
     .sort((a, b) => a[1].d - b[1].d).slice(0, Math.max(0, n)).map(([id]) => id);
@@ -379,6 +409,7 @@ export function setGameSetting(key, value) {
   if (key === 'goal' && value > 0) g.goal = value;
   else if (key === 'newPerDay' && value >= 0) g.newPerDay = value;
   else if (key === 'retention' && value >= 0.7 && value <= 0.97) g.retention = value;
+  else if (key === 'reviewsPerDay' && value > 0) g.reviewsPerDay = value;
   else return false;
   savePersistent();
   return true;
@@ -417,7 +448,7 @@ export function topicMastery() {
 export function reviewForecast(days) {
   const today = todayIso();
   const out = Array.from({ length: days }, (_, i) => ({ day: addDays(today, i), n: 0 }));
-  const known = new Set(allCards().map(c => c.id));
+  const known = new Set(allCards().filter(c => !isPaused(c)).map(c => c.id));
   for (const [id, e] of Object.entries(P.srs)) {
     if (e.x || !known.has(id) || e.st === 0) continue;
     const k = localDayKey(e.d);
@@ -444,10 +475,61 @@ export function libraryCounts() {
   for (const c of cards) {
     const e = P.srs[c.id];
     if (e && e.x) { suspended++; continue; }
-    if (!e) { if (c.kind !== 'custom' && !isUnlocked(c)) locked++; continue; }
+    if (!e) { if (c.kind !== 'custom' && c.kind !== 'anki' && !isUnlocked(c)) locked++; continue; }
     seen++;
     if (isMature(e)) mature++;
     else if (isLearning(e)) learning++;
   }
   return { total: cards.length, seen, mature, learning, suspended, locked, own: P.customCards.length };
+}
+
+// ── IMPORTED DECKS ──
+/**
+ * Bring the schedule of imported cards into the save. Where a card already
+ * has a memory here, the one reviewed more recently wins, so re-importing an
+ * updated export never rolls back reviews done in this app. The save is
+ * snapshotted first. Returns how many cards took Anki's schedule.
+ * @param {{ id: string, srs: import('../core/state.js').SrsEntry|null }[]} cards
+ */
+export function mergeImportedSchedule(cards) {
+  snapshotBefore('anki-import');
+  let taken = 0;
+  for (const c of cards) {
+    if (!c.srs) continue;
+    const mine = P.srs[c.id];
+    if (mine && mine.lr >= c.srs.lr) continue;
+    P.srs[c.id] = { ...c.srs };
+    taken++;
+  }
+  savePersistent();
+  return taken;
+}
+
+/** Per imported deck: size, what is due, what is new, what has stuck, whether it is in play. */
+export function deckStats(now) {
+  const t = typeof now === 'number' ? now : Date.now();
+  const today = todayIso();
+  return importedDecks().map(d => {
+    const row = { top: d.top, color: d.color, cards: d.cards, due: 0, fresh: 0, seen: 0, mature: 0, paused: deckPaused(d.top), topic: (P.game.deckTopic && +P.game.deckTopic[d.top]) || 0 };
+    for (const c of importedCards()) {
+      if (c.deck !== d.top) continue;
+      const e = P.srs[c.id];
+      if (!e) { row.fresh++; continue; }
+      if (e.x) continue;
+      row.seen++;
+      if (isMature(e)) row.mature++;
+      if (isLearning(e) ? e.d <= t : (isReview(e) && localDayKey(e.d) <= today)) row.due++;
+    }
+    return row;
+  });
+}
+
+/** Pause or resume an imported deck, or file it under a topic (0 = none). */
+export function setDeckOption(top, key, value) {
+  const g = P.game;
+  if (key === 'paused') { if (value) g.decksOff[top] = 1; else delete g.decksOff[top]; }
+  else if (key === 'topic') { if (+value) g.deckTopic[top] = +value; else delete g.deckTopic[top]; }
+  else return false;
+  savePersistent();
+  return true;
 }

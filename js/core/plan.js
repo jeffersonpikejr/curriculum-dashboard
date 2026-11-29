@@ -87,7 +87,7 @@ export function loadBand(weeklyTarget) {
   if (weeklyTarget < 80)  return { label: 'LIGHT',      cls: 'on-track' };
   if (weeklyTarget < 140) return { label: 'MODERATE',   cls: 'on-track' };
   if (weeklyTarget < 180) return { label: 'HEAVY',      cls: 'behind' };
-  return { label: 'OVERLOAD ⚠', cls: 'behind' };
+  return { label: 'OVERLOAD', cls: 'behind' };
 }
 
 // Fallback weekly capacity when there is no manual setting and no measured

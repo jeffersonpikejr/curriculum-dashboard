@@ -263,7 +263,7 @@ test('the audit log labels shelf moves and escapes gist-controlled fields', () =
   state.sessions = [...state.sessions, { ts: noon('2026-09-18'), bookKey: '<img src=y onerror=alert(2)>', pagesRead: 1, durationMin: 0, notes: '' }];
   const h = load({ now: NOW, state });
   const html = h.run('renderLog()');
-  assert.ok(html.includes('Moved to Shelf') && html.includes('📚 shelf'));
+  assert.ok(html.includes('Moved to Shelf') && html.includes('shelf'));
   assert.ok(!html.includes('<img src=x') && !html.includes('<img src=y'), 'raw markup must be escaped');
   assert.deepEqual(h.errors, []);
 });
@@ -295,7 +295,7 @@ test('the panel auto-opens while the plan is over-full or empty, and stays shut 
 test('the behind banner offers Right-size while the plan is over-full, and disappears after it', () => {
   const h = load({ now: NOW, state: lapsedReader() });
   const before = h.run('renderThisWeek()');
-  assert.ok(before.includes('rebalance-banner') && before.includes('data-shelf-open>📚 Right-size'));
+  assert.ok(before.includes('rebalance-banner') && before.includes('data-shelf-open>Right-size'));
   h.run("shelveBooks(getShelfLists().inPlan, { clearLastRun: true }); startReading('make-it-stick'); startReading('friedman')");
   assert.ok(!h.run('renderThisWeek()').includes('rebalance-banner'));
 });

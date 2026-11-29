@@ -56,9 +56,11 @@ function flatten(entry = ENTRY) {
     let src = fs.readFileSync(path.join(REPO, file), 'utf8');
     if (file.startsWith('vendor/')) {
       const names = [...(vendorNames[file] || [])];
-      let exported = '';
-      src = src.replace(/^export\s*\{([\s\S]*?)\};?\s*$/m, (_, list) => { exported = list; return ''; });
-      return `// ── ${file} (wrapped) ──\nconst { ${names.join(', ')} } = (() => {\n${src}\nreturn { ${exported} };\n})();\n`;
+      // Vendor files export in any style: `export { a, b };`, `export function f`, `export var v`.
+      const exported = [];
+      src = src.replace(/^export\s*\{([\s\S]*?)\};?\s*$/gm, (_, list) => { exported.push(...list.split(',').map(s => s.trim()).filter(Boolean)); return ''; });
+      src = src.replace(/^export\s+(?=(?:async\s+)?(?:function\*?|const|let|var|class)\s+([A-Za-z_$][\w$]*))/gm, (_, name) => { exported.push(name); return ''; });
+      return `// ── ${file} (wrapped) ──\nconst { ${names.join(', ')} } = (() => {\n${src}\nreturn { ${exported.join(', ')} };\n})();\n`;
     }
     src = src.replace(IMPORT_RE, '').replace(/^export\s+(?=(?:async\s+)?(?:function|const|let|class)\b)/gm, '');
     return `// ── ${file} ──\n${src}\n`;
@@ -97,6 +99,7 @@ function load({ now, state, ui, extraStorage, view } = {}) {
   const ctx = {
     console: { log() {}, info() {}, warn() {}, error: (...a) => errors.push(a.map(String).join(' ')) },
     Date: FixedDate, Math, JSON, Object, Array, Number, String, Set, Map, Error, RegExp, Symbol, Boolean,
+    Uint8Array, Uint16Array, Uint32Array, Int16Array, Int32Array, DataView, ArrayBuffer, TextDecoder, TextEncoder, TypeError, RangeError,
     isNaN, isFinite, parseInt, parseFloat, Promise,
     setTimeout: () => 0, clearTimeout() {}, setInterval: () => 0, clearInterval() {},
     localStorage: {

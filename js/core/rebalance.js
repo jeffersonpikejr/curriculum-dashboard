@@ -54,7 +54,7 @@ export function computeRebalancePlan(opts) {
     const sIdx = weekIdx(getStartWeek(k));
     const eIdx = weekIdx(getEndWeek(k));
     if (sIdx === null || eIdx === null) {
-      // Mirrors the "⚠ Invalid scheduling" card path — excluded but listed.
+      // Mirrors the "Invalid scheduling" card path — excluded but listed.
       invalid.push({ bookKey: k, title: b.title || k });
       return;
     }
@@ -233,7 +233,7 @@ export function applyRebalancePlan(plan, prefs) {
   ab.lastRun = { ts: ab.lastRunTs, capacity: plan.capacity, capacitySource: plan.capacitySource, changes: applied };
   savePersistent();
   closeModal(); // closes + re-renders: every surface re-derives via the accessors
-  const parts = [`⚖ Rebalanced ${applied.length} ${applied.length === 1 ? 'book' : 'books'}`];
+  const parts = [`Rebalanced ${applied.length} ${applied.length === 1 ? 'book' : 'books'}`];
   if (skipped) parts.push(`${skipped} skipped (state changed)`);
   if (plan.unresolved.length) parts.push(`${plan.unresolved.length} can't fit by Jun 2027`);
   toast(parts.join(' · '));
@@ -280,7 +280,7 @@ export function undoLastRebalance() {
   ab.lastRunTs = null;
   savePersistent();
   closeModal();
-  const parts = [`↺ Reverted ${reverted} ${reverted === 1 ? 'book' : 'books'}`];
+  const parts = [`Reverted ${reverted} ${reverted === 1 ? 'book' : 'books'}`];
   if (skipped) parts.push(`${skipped} skipped (changed since)`);
   toast(parts.join(' · '));
 }

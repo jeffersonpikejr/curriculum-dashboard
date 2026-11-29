@@ -214,7 +214,7 @@ export function renderModal() {
     // on modalState.context so full innerHTML re-renders don't
     // wipe it. The plan is recomputed on every render from ctx — deterministic
     // solver, so toggling a lock or editing capacity refreshes the diff.
-    title = '⚖ Rebalance Schedule';
+    title = 'Rebalance schedule';
     if (!modalState.context) modalState.context = {};
     const ctx = modalState.context;
     if (!ctx.init) {
@@ -254,7 +254,7 @@ export function renderModal() {
       return `
         <div class="ab-diff-row">
           <label class="ab-lock" title="Lock: never move this book (persists after Apply)">
-            <input type="checkbox" data-ab-lock="${escapeHtml(ch.bookKey)}">🔒
+            <input type="checkbox" data-ab-lock="${escapeHtml(ch.bookKey)}">
           </label>
           <div class="ab-diff-main">
             <div class="ab-diff-title"><span class="dot" style="background:${dotColor};"></span>${escapeHtml(ch.title)} <span class="ab-tier">${TIER[ch.tier] || ''}</span>${deferBadge}</div>
@@ -267,7 +267,7 @@ export function renderModal() {
     const lockedRows = plan.locked.map(l => `
       <div class="ab-diff-row ab-locked">
         <label class="ab-lock" title="Unlock to let autobalance move this book">
-          <input type="checkbox" data-ab-lock="${escapeHtml(l.bookKey)}" checked>🔒
+          <input type="checkbox" data-ab-lock="${escapeHtml(l.bookKey)}" checked>
         </label>
         <div class="ab-diff-main"><div class="ab-diff-title">${escapeHtml(l.title)}</div>
         <div class="ab-diff-meta">Pinned — consumes capacity, never moves</div></div>
@@ -285,7 +285,7 @@ export function renderModal() {
     const lastRun = getAutobalanceConfig().lastRun;
     const undoRow = (lastRun && Array.isArray(lastRun.changes) && lastRun.changes.length)
       ? `<div class="ab-undo-row">
-          <span>↺ Last rebalance moved <strong>${lastRun.changes.length}</strong> book${lastRun.changes.length === 1 ? '' : 's'}${lastRun.ts ? ` on ${new Date(lastRun.ts).toLocaleDateString('en-US',{month:'short',day:'numeric'})}` : ''}.</span>
+          <span>Last rebalance moved <strong>${lastRun.changes.length}</strong> book${lastRun.changes.length === 1 ? '' : 's'}${lastRun.ts ? ` on ${new Date(lastRun.ts).toLocaleDateString('en-US',{month:'short',day:'numeric'})}` : ''}.</span>
           <button class="btn btn-small btn-ghost" id="ab-undo">Undo</button>
         </div>`
       : '';
@@ -309,14 +309,14 @@ export function renderModal() {
         <div class="ab-diff-table">${diffRows}</div>
       `}
       ${lockedRows ? `<div class="sec-title">Pinned (${plan.locked.length})</div><div class="ab-diff-table">${lockedRows}</div>` : ''}
-      ${getShelfLists().shelved.length ? `<div class="ab-shelved-note">📚 Shelved (${getShelfLists().shelved.length}): not scheduled. Start reading one from This Week to add it to the plan.</div>` : ''}
+      ${getShelfLists().shelved.length ? `<div class="ab-shelved-note">Shelved (${getShelfLists().shelved.length}): not scheduled. Start reading one from This Week to add it to the plan.</div>` : ''}
       ${plan.unchanged.length ? `
         <details style="margin-top:10px;">
           <summary style="cursor:pointer;font-size:11px;color:var(--text-muted);font-family:var(--font-mono);">Unchanged (${plan.unchanged.length})</summary>
           <div style="font-size:11px;color:var(--text-secondary);padding:6px 2px;">${plan.unchanged.map(u => escapeHtml(u.title)).join(' · ')}</div>
         </details>
       ` : ''}
-      ${warnings.length ? `<div class="ab-warnings">${warnings.map(w => `<div class="ab-warn">⚠ ${w}</div>`).join('')}</div>` : ''}
+      ${warnings.length ? `<div class="ab-warnings">${warnings.map(w => `<div class="ab-warn">${w}</div>`).join('')}</div>` : ''}
       <div style="font-size:10px;color:var(--text-muted);font-family:var(--font-mono);margin-top:12px;padding-top:10px;border-top:1px solid var(--border);">
         as of ${weekLabel(plan.asOf)} · overrides only — data.js defaults untouched, ◆ marks show drift · every move lands in the Schedule Changes audit log
       </div>

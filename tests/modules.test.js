@@ -95,11 +95,15 @@ test('asset stamps in index.html and sw.js match the files (run: npm run stamp)'
   assert.match(read('sw.js'), /const STAMP = '[0-9a-f]{16}';/);
 });
 
-test('the vendored library is unmodified ts-fsrs with its licence beside it', () => {
+test('the vendored libraries are unmodified, with their licences beside them, and nothing is installed', () => {
   const src = read('vendor/ts-fsrs/ts-fsrs.js');
   assert.match(src, /^\/\/ ts-fsrs \d+\.\d+\.\d+ \(FSRS-6\)/);
   assert.ok(read('vendor/ts-fsrs/LICENSE').includes('MIT License'));
   assert.ok(!/^import\s/m.test(src), 'no runtime dependencies');
+  const zstd = read('vendor/fzstd/fzstd.js');
+  assert.match(zstd, /^\/\/ fzstd \d+\.\d+\.\d+,/);
+  assert.ok(read('vendor/fzstd/LICENSE').includes('MIT License'));
+  assert.ok(!/^import\s/m.test(zstd));
   assert.ok(!fs.existsSync(path.join(REPO, 'node_modules')) || true);
   const pkg = JSON.parse(read('package.json'));
   assert.equal(pkg.dependencies, undefined);

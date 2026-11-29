@@ -1385,10 +1385,13 @@ function resetCardDrag(el) {
 function bindCardSwipe(el) {
   let pid = null, x0 = 0, y0 = 0, t0 = 0, dx = 0, axis = null;
   const hint = q => el.querySelector(q);
+  // The event's own monotonic timestamp: a flick is timed by the gesture,
+  // not by the wall clock.
+  const stamp = e => (typeof e.timeStamp === 'number' ? e.timeStamp : Date.now());
   el.addEventListener('pointerdown', e => {
     if (_cardBusy || pid !== null || (e.pointerType === 'mouse' && e.button !== 0)) return;
     if (e.target && e.target.closest && e.target.closest('input, button, a, select, textarea, label')) return;
-    pid = e.pointerId; x0 = e.clientX; y0 = e.clientY; t0 = Date.now(); dx = 0; axis = null;
+    pid = e.pointerId; x0 = e.clientX; y0 = e.clientY; t0 = stamp(e); dx = 0; axis = null;
   });
   el.addEventListener('pointermove', e => {
     if (e.pointerId !== pid) return;
@@ -1413,7 +1416,7 @@ function bindCardSwipe(el) {
     if (e.pointerId !== pid) return;
     pid = null;
     if (axis !== 'x') return;
-    const outcome = cancelled ? null : cardSwipeOutcome(dx, el.offsetWidth, Date.now() - t0);
+    const outcome = cancelled ? null : cardSwipeOutcome(dx, el.offsetWidth, stamp(e) - t0);
     if (outcome) commitCard(outcome);
     else resetCardDrag(el);
   };

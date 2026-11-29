@@ -210,7 +210,7 @@ test('Read Now: names the recently logged book, not the bigger overdue one', () 
   assert.equal(h.json('getReadNowSuggestion()').key, 'make-it-stick');
   const html = h.run('renderThisWeek()');
   assert.ok(cardTitle(html).includes(title(h, 'make-it-stick')));
-  assert.match(html, /Aim <strong>~\d+ pp<\/strong> this week · logged 0/, 'the Sep 15 pages are older than 7 days');
+  assert.match(html, /This week 0 of ~\d+ pp/, 'the Sep 15 pages are older than 7 days');
 });
 
 test('Read Now: with nothing logged lately, the non-overdue book with the nearest end week wins', () => {
@@ -231,25 +231,22 @@ test('Read Now: when every active book is overdue, the one with the fewest pages
   assert.equal(h.json('getReadNowSuggestion()').key, want);
 });
 
-test('Read Now: a plan rate above the lane adds the muted Rebalance-or-Shelve line, and only then', () => {
-  const line = /Plan asks (\d+) pp\/wk for this book\. Rebalance or Shelve to fix it\./;
-  for (const cap of [10, 300]) {
-    const state = lapsedReader();
-    state.autobalance.capacityMode = 'manual';
-    state.autobalance.manualCapacity = cap;
-    const h = load({ state });
-    const s = h.json('getReadNowSuggestion()');
-    const m = line.exec(h.run('renderThisWeek()'));
-    assert.equal(!!m, s.planRate > s.lane, `capacity ${cap}`);
-    if (m) assert.equal(+m[1], s.planRate);
-  }
-  const tight = lapsedReader();
-  tight.autobalance.capacityMode = 'manual';
-  tight.autobalance.manualCapacity = 10;
-  assert.ok(line.test(load({ state: tight }).run('renderThisWeek()')), 'a 5 pp lane is below the plan rate');
+// v30: the muted "Plan asks X pp/wk for this book" line left with the Read Now
+// card. The deck never shows the backlog-inflated plan rate: an overdue book's
+// card says "past target" and keeps the capped aim; the rate stays in the
+// behind banner.
+test('Read Now: a plan rate above the lane never reaches the card; an overdue book says past target', () => {
+  const h = load({ state: lapsedReader() });
+  h.run('shelveBooks(getActiveBookEntries().map(e => e[0]).filter(k => weekIdx(getEndWeek(k)) >= 20))');
+  const s = h.json('getReadNowSuggestion()');
+  assert.ok(s.overdue && s.planRate > 0);
+  const html = h.run('renderDeck()');
+  assert.ok(cardTitle(html).includes(title(h, s.key)));
+  assert.match(html, new RegExp(`This week ${s.logged} of ~${s.aim} pp · past target`));
+  assert.ok(!/Plan asks \d+ pp\/wk for this book/.test(html));
 });
 
-test('Read Now: the aim never exceeds one reading lane, and the card reports pages to go or on pace', () => {
+test('Read Now: the aim never exceeds one reading lane, and the card reports the week against it', () => {
   const recent = lapsedReader();
   recent.sessions.push({ ts: noon('2026-09-22'), bookKey: 'make-it-stick', pagesRead: 200, durationMin: 0, notes: '' });
   const manual = lapsedReader();
@@ -270,18 +267,21 @@ test('Read Now: the aim never exceeds one reading lane, and the card reports pag
     assert.ok(s.aim <= h.run('readingLanePace()'), `${name}: aim ${s.aim} above the lane`);
     assert.ok(s.aim <= s.planRate, `${name}: aim above the plan's rate`);
     const html = h.run('renderThisWeek()');
-    assert.match(html, s.logged >= s.aim ? /logged \d+ · on pace/ : new RegExp(`${s.aim - s.logged} pp to go`), name);
+    assert.ok(cardTitle(html).includes(title(h, s.key)), name);
+    assert.ok(html.includes(`This week ${s.logged} of ~${s.aim} pp`), name);
     assert.ok(!html.includes('pp short'), name);
   }
   const h = load({ state: recent });
-  assert.match(h.run('renderThisWeek()'), /logged 200 · on pace/);
+  assert.match(h.run('renderThisWeek()'), /This week 200 of ~\d+ pp/);
 });
 
 test('Read Now: no card when nothing is active', () => {
   const h = load({ state: lapsedReader() });
   h.run('shelveBooks(getShelfLists().inPlan)');
   assert.equal(h.json('getReadNowSuggestion()'), null);
-  assert.ok(!h.run('renderThisWeek()').includes('suggestion-card'));
+  const html = h.run('renderThisWeek()');
+  assert.ok(!html.includes('data-card-id="read:') && !html.includes('suggestion-title'));
+  assert.ok(html.includes('Nothing in play this week'));
 });
 
 // ── Fix 4: Mark Done asks first, and Reopen gives the page back ──

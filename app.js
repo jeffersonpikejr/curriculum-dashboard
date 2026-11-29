@@ -962,6 +962,26 @@ function toast(msg, isError) {
   setTimeout(() => el.remove(), 2000);
 }
 
+// v30: a toast with one action (Undo), shown for 6 seconds. One at a time:
+// a newer action replaces the older toast, since undo is one deep.
+let _actionToastEl = null;
+function actionToast(msg, label, fn) {
+  if (_actionToastEl) _actionToastEl.remove();
+  const el = document.createElement('div');
+  el.className = 'toast toast-action';
+  const text = document.createElement('span');
+  text.textContent = msg;
+  const btn = document.createElement('button');
+  btn.className = 'toast-btn';
+  btn.textContent = label;
+  btn.addEventListener('click', () => { el.remove(); fn(); });
+  el.appendChild(text);
+  el.appendChild(btn);
+  document.body.appendChild(el);
+  _actionToastEl = el;
+  setTimeout(() => el.remove(), 6000);
+}
+
 // ── RENDER ──
 function isViewportNarrow() {
   try { return window.innerWidth <= 600; } catch (_) { return false; }
@@ -1275,6 +1295,97 @@ function undoCardAction() {
   }
   savePersistent();
   return { ok: true, msg: 'Undone' };
+}
+
+// Run a card action and show its result: 'done' | 'later' on a card id, or
+// 'undo'. The state change is in the three functions above; this adds the
+// one render() and the toast. Done reads the top card's Stopped at field.
+function runCardAction(action, id) {
+  let r;
+  if (action === 'undo') r = undoCardAction();
+  else if (action === 'later') r = deferCard(id);
+  else {
+    const stop = String(id).startsWith('read:') ? document.getElementById('card-stopped') : null;
+    r = completeCard(id, stop ? stop.value : undefined);
+  }
+  if (!r.ok) { if (r.msg) toast(r.msg, true); return r; }
+  render();
+  if (action === 'undo') { if (_actionToastEl) _actionToastEl.remove(); toast(r.msg); }
+  else actionToast(r.msg, 'Undo', () => runCardAction('undo'));
+  return r;
+}
+
+// Done or Later on the top card: what the buttons, the keys and a committed
+// swipe all call. Only on today's deck.
+function commitCard(action) {
+  if (!isViewingToday()) return;
+  const card = getTodayCards()[0];
+  if (card) runCardAction(action, card.id);
+}
+
+// The deck at the top of This Week. Top card in full, up to two peeking
+// behind it, and a counter. Another viewing date shows a note instead: the
+// deck is about today, and backdating belongs to Log Session.
+function renderDeck() {
+  const cIdx = CURRENT_MONTH_IDX * 4 + CURRENT_WEEK_OF_MONTH;
+  const active = getActiveBookEntries().length;
+  const nextUp = getShelfLists().inPlan
+    .filter(k => (weekIdx(getStartWeek(k)) || 0) > cIdx)
+    .sort((a, b) => weekIdx(getStartWeek(a)) - weekIdx(getStartWeek(b)))[0];
+  const nothing = active === 0
+    ? `<div class="deck-nothing">Nothing in play this week.${nextUp ? ` Next up: <strong>${escapeHtml(BOOK_PROGRESS[nextUp].title)}</strong> starts ${weekLabel(getStartWeek(nextUp))}.` : ''} <button class="btn btn-small btn-primary" data-shelf-open style="margin-left:6px;">Pick your next book</button></div>`
+    : '';
+  const more = active > 2
+    ? `<div class="deck-more">${active - 2} more book${active - 2 === 1 ? '' : 's'} in play · <button class="deck-link" data-shelf-open>Right-size</button></div>`
+    : '';
+  if (!isViewingToday()) {
+    return `<div class="deck-note">Cards follow today. Use + Log Session to backdate.</div>${more}${nothing}`;
+  }
+  const all = buildTodayCards();
+  const cards = all.filter(c => !c.cleared);
+  if (!cards.length) {
+    const deferred = all.filter(c => c.cleared === 'deferred').length;
+    const done = all.length
+      ? `<div class="deck-note deck-done">Done for today.${deferred ? ` ${deferred} moved to tomorrow.` : ''}</div>`
+      : '';
+    return `${done}${more}${nothing}`;
+  }
+  const kind = c => c.kind === 'read'
+    ? `Reading · ${escapeHtml((T.find(t => t.id === c.topic) || {}).short || '#' + c.topic)}`
+    : `Practice · ${escapeHtml(c.label)}`;
+  const head = c => `<div class="card-kind"><span class="dot" style="background:var(--t${c.topic});"></span><span>${kind(c)}</span>`;
+  const top = cards[0];
+  const peeks = cards.slice(1, 3).map((c, i) => `
+      <div class="card card-peek card-peek-${i + 1}" style="--card-color:var(--t${c.topic});" aria-hidden="true">
+        ${head(c)}</div>
+        <div class="card-title">${escapeHtml(c.title)}</div>
+      </div>`).join('');
+  return `
+    <div class="deck" id="deck">
+      <div class="deck-head">Today · 1 of ${cards.length}</div>
+      <div class="deck-stack deck-depth-${Math.min(3, cards.length)}">
+        <div class="card card-top" id="card-top" data-card-id="${escapeHtml(top.id)}" style="--card-color:var(--t${top.topic});">
+          <div class="card-hint card-hint-done" aria-hidden="true">✓ Done</div>
+          <div class="card-hint card-hint-later" aria-hidden="true">← Later</div>
+          ${head(top)}${top.kind === 'read' ? `<button class="card-more" data-modal="edit-book" data-book="${escapeHtml(top.key)}" title="Edit this book" aria-label="Edit this book">⋯</button>` : ''}</div>
+          <div class="card-title suggestion-title">${escapeHtml(top.title)}</div>
+          ${top.kind === 'read' ? `
+            <div class="card-ask">Today ~${top.slice} pp → stop at p.${top.stopAt}</div>
+            <label class="card-stop">Stopped at p.
+              <input type="number" inputmode="numeric" class="form-input" id="card-stopped" value="${CARD_PREFILL ? top.stopAt : ''}" min="${top.current + 1}" max="${top.total}">
+              <span class="card-stop-of">of ${top.total}</span>
+            </label>
+            <div class="card-lines">${top.lines.map(escapeHtml).join(' · ')}</div>
+          ` : `
+            <div class="card-lines">${top.lines.map(l => `<div>${escapeHtml(l)}</div>`).join('')}</div>
+          `}
+          <div class="card-actions">
+            <button class="btn card-btn" data-card-action="later">← Later</button>
+            <button class="btn btn-primary card-btn" data-card-action="done">✓ Done</button>
+          </div>
+        </div>${peeks}
+      </div>
+    </div>${more}${nothing}`;
 }
 
 // ── AUTOBALANCE SOLVER — FOCUS MODE (P2 #2.3) ──
@@ -1648,26 +1759,8 @@ function renderThisWeek() {
   // v28 Now & Shelf: with more than 2 books in the plan, the fix is scope,
   // not dates, so the banner's main action becomes Right-size.
   const shelf = getShelfLists();
-  const nextUp = shelf.inPlan
-    .filter(k => (weekIdx(getStartWeek(k)) || 0) > curIdxNow)
-    .sort((a, b) => weekIdx(getStartWeek(a)) - weekIdx(getStartWeek(b)))[0];
-
-  // v29: Read Now names the book actually being read (see getReadNowSuggestion).
-  const suggestion = getReadNowSuggestion();
 
   return `
-    ${suggestion ? `
-      <div class="suggestion-card">
-        <div class="suggestion-label">▶ Read Now</div>
-        <div class="suggestion-title">${escapeHtml(suggestion.book.title)} — p.${suggestion.currentPage + 1}</div>
-        <div class="suggestion-detail">
-          Aim <strong>~${suggestion.aim} pp</strong> this week · logged ${suggestion.logged}${suggestion.logged >= suggestion.aim ? ' · on pace' : ` · <span style="color:var(--accent-warn);">${suggestion.aim - suggestion.logged} pp to go</span>`}
-          ${suggestion.planRate > suggestion.lane ? `<div style="font-size:10px;color:var(--text-muted);margin-top:3px;">Plan asks ${suggestion.planRate} pp/wk for this book. Rebalance or Shelve to fix it.</div>` : ''}
-        </div>
-        <button class="btn btn-primary btn-small" data-modal="log-session" data-book="${suggestion.key}"><span class="desktop-only">+ Log Session for This</span><span class="mobile-only">+ Log This</span></button>
-      </div>
-    ` : ''}
-
     ${showRebalanceBanner ? `
       <div class="rebalance-banner">
         <div class="rebalance-banner-text">
@@ -1681,6 +1774,8 @@ function renderThisWeek() {
         </div>
       </div>
     ` : ''}
+
+    ${renderDeck()}
 
     ${renderShelfPanel(activeBooks.length)}
 
@@ -1715,8 +1810,10 @@ function renderThisWeek() {
       ${renderStreakGrid()}
     </div>
 
-    <div class="sec-title"><span class="desktop-only">Active Reading — This Week's Pace</span><span class="mobile-only">Active Reading</span></div>
-    ${activeBooks.length === 0 ? `<div style="padding:20px;text-align:center;color:var(--text-muted);font-size:12px;border:1px dashed var(--border);border-radius:6px;">Nothing in play this week.${nextUp ? ` Next up: <strong>${escapeHtml(BOOK_PROGRESS[nextUp].title)}</strong> starts ${weekLabel(getStartWeek(nextUp))}.` : ''} <button class="btn btn-small btn-primary" data-shelf-open style="margin-left:6px;">Pick your next book</button></div>` : activeBooks.map(([k,b]) => renderBookProgress(k, b)).join('')}
+    ${activeBooks.length > 0 ? `
+      <div class="sec-title"><span class="desktop-only">Active Reading — This Week's Pace</span><span class="mobile-only">Active Reading</span></div>
+      ${activeBooks.map(([k,b]) => renderBookProgress(k, b)).join('')}
+    ` : ''}
 
     ${upcomingBooks.length > 0 ? `
       <div class="sec-title"><span class="desktop-only">Upcoming — Starts in Next 4 Weeks</span><span class="mobile-only">Upcoming (4 wks)</span></div>
@@ -3211,6 +3308,14 @@ function bind() {
         if (page !== null) toast(`Reopened at p.${page}${isBookShelved(k) ? ' · back on the Shelf' : ''}`);
         else if (isBookShelved(k)) toast('Reopened: back on the Shelf');
         render();
+      });
+    });
+
+    // v30: Today card buttons. Same function as the keys and the swipe.
+    document.querySelectorAll('[data-card-action]').forEach(el => {
+      el.addEventListener('click', e => {
+        e.stopPropagation();
+        commitCard(el.dataset.cardAction);
       });
     });
 

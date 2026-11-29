@@ -15,7 +15,7 @@
 // The page posts {type:'keep', urls} after each load and assets it no longer
 // references are dropped. STAMP is rewritten by tools/stamp.mjs on every
 // release, so the worker itself updates with the app.
-const STAMP = 'cf897f2514a87715';
+const STAMP = '3f838beff7e67e93';
 const ASSETS = 'curriculum-assets-v1';
 const SHELL = 'curriculum-shell-v1';
 const SHELL_TIMEOUT_MS = 3500;

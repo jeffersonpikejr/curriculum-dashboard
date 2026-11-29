@@ -261,7 +261,7 @@ body.mobile-active .app { padding: 0; min-height: 0; }
 .rich .ak-cloze-answer { font-weight: 700; background: color-mix(in srgb, var(--tc, var(--brass)) 30%, transparent); border-radius: 5px; padding: 0 .2em; }
 .card-q-small.rich .ak-sec { display: none; }
 .card-q-small.rich img { max-height: 15vh; margin: .3em 0; }
-.card-q.rich { font-weight: 600; }
+.card-q.rich { font-weight: 400; }
 .face-front .card-scroll { justify-content: center; padding-top: 22px; }
 .face-front .card-scroll.is-scroll { justify-content: flex-start; padding-top: 30px; }
 .cs-q.rich .ak-sec, .cs-a.rich .ak-src, .cs-a.rich .ak-extra { color: inherit; opacity: .7; }

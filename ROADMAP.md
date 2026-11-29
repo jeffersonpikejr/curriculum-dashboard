@@ -2,7 +2,7 @@
 
 _Refreshed: 2026-07-03. Prior roadmap (P0–P4, items #1–#14) complete as of the 2026-05-18/19 build sprint; #6 confirmed never landed and is superseded below._
 
-> **Status (2026-09-24):** P1 ✅ (v26) and P2 ✅ (v27) shipped. A council review on 2026-09-24 found scope, not code, to be the binding constraint and replaced the open P3/P4 items with its own fix list (bottom of this file). Its Session 1 shipped as **v28 (Now & Shelf)**. **v29 (daily-use, 2026-11-28)** shipped five usability fixes outside the session plan, plus 4.6; Session 2 is untouched.
+> **Status (2026-09-24):** P1 ✅ (v26) and P2 ✅ (v27) shipped. A council review on 2026-09-24 found scope, not code, to be the binding constraint and replaced the open P3/P4 items with its own fix list (bottom of this file). Its Session 1 shipped as **v28 (Now & Shelf)**. **v29 (daily-use, 2026-11-28)** shipped five usability fixes outside the session plan, plus 4.6; Session 2 is untouched. **v30 (swipe-cards, 2026-11-29)** rebuilt the top of This Week as a deck of today's cards (done / later / undo), also outside the session plan and built to be safe before P1-5; Session 2 is still untouched.
 
 Headline: **Autobalance** — when actual pace falls behind plan, propose a capacity-fitted reschedule that keeps the weekly plan realistic in volume and propagates new due dates through the engine and every UI surface.
 

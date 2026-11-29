@@ -991,8 +991,10 @@ function applyMobileBodyClasses() {
   // was removed. body.view-mobile (phone-frame chrome) is no longer applied.
   document.body.classList.toggle('mobile-active', isViewportNarrow());
 }
+let _renderedDay = null; // local day of the last render (see the INIT block)
 function render() {
   try {
+    _renderedDay = todayIso();
     applyMobileBodyClasses();
     const a = document.getElementById("app");
     a.innerHTML = `
@@ -1316,11 +1318,112 @@ function runCardAction(action, id) {
 }
 
 // Done or Later on the top card: what the buttons, the keys and a committed
-// swipe all call. Only on today's deck.
+// swipe all call. Only on today's deck. A reading Done with no usable page is
+// refused here, before any animation: the card snaps back. Otherwise the card
+// flies off (about 180 ms, skipped under prefers-reduced-motion), then the
+// action runs and render() happens once.
+let _cardBusy = false; // an exit animation is in flight
 function commitCard(action) {
-  if (!isViewingToday()) return;
+  if (_cardBusy || !isViewingToday()) return;
   const card = getTodayCards()[0];
-  if (card) runCardAction(action, card.id);
+  if (!card) return;
+  const el = document.getElementById('card-top');
+  const live = !!(el && el.dataset && el.dataset.cardId === card.id);
+  if (action === 'done' && card.kind === 'read') {
+    const stop = document.getElementById('card-stopped');
+    if (cardStopPage(card, stop ? stop.value : undefined) === null) {
+      if (live) resetCardDrag(el);
+      toast('Set the page you stopped at', true);
+      return;
+    }
+  }
+  let still = true;
+  try { still = window.matchMedia('(prefers-reduced-motion: reduce)').matches; } catch (_) {}
+  if (!live || still) { runCardAction(action, card.id); return; }
+  _cardBusy = true;
+  el.classList.remove('dragging');
+  el.classList.add('card-leaving');
+  el.style.transform = `translateX(${action === 'done' ? 130 : -130}%) rotate(${action === 'done' ? 14 : -14}deg)`;
+  el.style.opacity = '0';
+  setTimeout(() => { _cardBusy = false; runCardAction(action, card.id); }, 180);
+}
+
+// ── CARD GESTURES AND KEYS ──
+// This code only turns movement and key presses into commitCard(action) or
+// runCardAction('undo'). It writes no state of its own.
+
+// What a released drag means: 'done' (right), 'later' (left) or null (spring
+// back). Commits past max(80px, 30% of the card's width), or on a fast flick.
+function cardSwipeOutcome(dx, width, ms) {
+  const far = Math.abs(dx) > Math.max(80, (width || 0) * 0.3);
+  const flick = Math.abs(dx) > 30 && Math.abs(dx) / Math.max(1, ms) > 0.5;
+  return (far || flick) ? (dx > 0 ? 'done' : 'later') : null;
+}
+
+function resetCardDrag(el) {
+  el.classList.remove('dragging');
+  el.style.transform = '';
+  el.style.opacity = '';
+  ['.card-hint-done', '.card-hint-later'].forEach(q => { const h = el.querySelector(q); if (h) h.style.opacity = ''; });
+}
+
+// Pointer events on the top card, so touch and mouse share one path. The
+// card's CSS sets touch-action: pan-y, which leaves vertical scrolling to the
+// browser (it then sends pointercancel). A drag is claimed only once it is
+// clearly horizontal, and never when it starts on a control. No render()
+// happens while dragging: the card is moved with inline styles.
+function bindCardSwipe(el) {
+  let pid = null, x0 = 0, y0 = 0, t0 = 0, dx = 0, axis = null;
+  const hint = q => el.querySelector(q);
+  el.addEventListener('pointerdown', e => {
+    if (_cardBusy || pid !== null || (e.pointerType === 'mouse' && e.button !== 0)) return;
+    if (e.target && e.target.closest && e.target.closest('input, button, a, select, textarea, label')) return;
+    pid = e.pointerId; x0 = e.clientX; y0 = e.clientY; t0 = Date.now(); dx = 0; axis = null;
+  });
+  el.addEventListener('pointermove', e => {
+    if (e.pointerId !== pid) return;
+    dx = e.clientX - x0;
+    const dy = e.clientY - y0;
+    if (axis === null) {
+      if (Math.abs(dx) < 8 && Math.abs(dy) < 8) return;
+      axis = Math.abs(dx) > Math.abs(dy) ? 'x' : 'y';
+      if (axis === 'x') {
+        try { el.setPointerCapture(pid); } catch (_) {}
+        el.classList.add('dragging');
+      }
+    }
+    if (axis !== 'x') return;
+    el.style.transform = `translateX(${dx}px) rotate(${(dx / 24).toFixed(2)}deg)`;
+    const strength = Math.min(1, Math.abs(dx) / Math.max(80, el.offsetWidth * 0.3));
+    const done = hint('.card-hint-done'), later = hint('.card-hint-later');
+    if (done) done.style.opacity = dx > 0 ? strength : 0;
+    if (later) later.style.opacity = dx < 0 ? strength : 0;
+  });
+  const end = cancelled => e => {
+    if (e.pointerId !== pid) return;
+    pid = null;
+    if (axis !== 'x') return;
+    const outcome = cancelled ? null : cardSwipeOutcome(dx, el.offsetWidth, Date.now() - t0);
+    if (outcome) commitCard(outcome);
+    else resetCardDrag(el);
+  };
+  el.addEventListener('pointerup', end(false));
+  el.addEventListener('pointercancel', end(true));
+}
+
+// Keys on This Week, with no modal open and focus outside a field:
+// right arrow = Done, left arrow = Later, Z = Undo. Enter in the Stopped at
+// field = Done. Attached once to document (see bind()).
+function onCardKeydown(e) {
+  if (!e || modalState || S.tab !== 'this-week' || e.defaultPrevented || e.metaKey || e.ctrlKey || e.altKey) return;
+  const t = e.target || {};
+  if (t.tagName === 'INPUT' || t.tagName === 'SELECT' || t.tagName === 'TEXTAREA' || t.isContentEditable) {
+    if (e.key === 'Enter' && t.id === 'card-stopped') { e.preventDefault(); commitCard('done'); }
+    return;
+  }
+  if (e.key === 'ArrowRight') { e.preventDefault(); commitCard('done'); }
+  else if (e.key === 'ArrowLeft') { e.preventDefault(); commitCard('later'); }
+  else if ((e.key === 'z' || e.key === 'Z') && _lastCardAction) { e.preventDefault(); runCardAction('undo'); }
 }
 
 // The deck at the top of This Week. Top card in full, up to two peeking
@@ -3311,6 +3414,10 @@ function bind() {
       });
     });
 
+    // v30: swipe on the top Today card.
+    const cardTop = document.getElementById('card-top');
+    if (cardTop && cardTop.dataset && cardTop.dataset.cardId) bindCardSwipe(cardTop);
+
     // v30: Today card buttons. Same function as the keys and the swipe.
     document.querySelectorAll('[data-card-action]').forEach(el => {
       el.addEventListener('click', e => {
@@ -3688,6 +3795,11 @@ function bind() {
       window._modalKeys = true;
       document.addEventListener('keydown', onModalKeydown);
     }
+    // v30: one key listener for the Today cards, attached once.
+    if (!window._cardKeys) {
+      window._cardKeys = true;
+      document.addEventListener('keydown', onCardKeydown);
+    }
   } catch (e) {
     console.error('bind error:', e);
   }
@@ -3713,5 +3825,16 @@ try {
   };
   document.addEventListener('visibilitychange', () => { if (!document.hidden) checkStale(); });
   window.addEventListener('focus', checkStale);
+} catch (_) {}
+// v30: the deck is built for one local day. When the tab comes back on a new
+// day, re-render so yesterday's cards don't linger. Not while a modal is
+// open: a render would wipe what is typed in it.
+function refreshOnNewDay() {
+  if (document.hidden || modalState || _renderedDay === todayIso()) return;
+  render();
+}
+try {
+  document.addEventListener('visibilitychange', refreshOnNewDay);
+  window.addEventListener('focus', refreshOnNewDay);
 } catch (_) {}
 render();

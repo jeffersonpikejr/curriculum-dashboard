@@ -422,3 +422,171 @@ test('render smoke: This Week with a deck, on another date, and emptied, logs no
     assert.deepEqual(h.errors, []);
   }
 });
+
+// ── Step 3: gestures and keys ──
+
+test('swipe outcome: commits past max(80px, 30% of the width) or on a fast flick, else springs back', () => {
+  const h = load();
+  const o = (dx, w, ms) => h.run(`cardSwipeOutcome(${dx}, ${w}, ${ms})`);
+  assert.equal(o(81, 200, 600), 'done');
+  assert.equal(o(-81, 200, 600), 'later');
+  assert.equal(o(80, 200, 600), null, '80px is the floor, not past it');
+  assert.equal(o(100, 400, 600), null, '30% of 400 is 120');
+  assert.equal(o(121, 400, 600), 'done');
+  assert.equal(o(-45, 400, 60), 'later', 'a fast flick commits early');
+  assert.equal(o(20, 400, 10), null, 'a twitch is not a flick');
+  assert.equal(o(0, 400, 300), null);
+});
+
+// A stand-in for the rendered top card: records listeners and inline styles.
+function fakeCard(h, id, stopValue) {
+  const listeners = {}, classes = new Set();
+  const el = {
+    dataset: { cardId: id }, style: {}, offsetWidth: 300, captured: 0,
+    addEventListener(type, fn) { listeners[type] = fn; },
+    setPointerCapture() { el.captured++; },
+    querySelector: () => ({ style: {} }),
+    classList: { add: c => classes.add(c), remove: c => classes.delete(c), contains: c => classes.has(c) },
+  };
+  const stop = { value: stopValue, dataset: {}, style: {} };
+  const other = () => ({ value: '', innerHTML: '', dataset: {}, style: {}, addEventListener() {}, focus() {}, classList: { add() {}, remove() {}, toggle() {} } });
+  h.ctx.document.getElementById = i => (i === 'card-top' ? el : i === 'card-stopped' ? stop : other());
+  h.run("bindCardSwipe(document.getElementById('card-top'))");
+  const ev = (type, x, y, on) => listeners[type]({ pointerId: 1, pointerType: 'touch', button: 0, clientX: x, clientY: y, target: { closest: () => (on ? {} : null) } });
+  return { el, classes, drag(dx, dy = 0, on = false) { ev('pointerdown', 100, 100, on); ev('pointermove', 100 + dx / 2, 100 + dy / 2, on); ev('pointermove', 100 + dx, 100 + dy, on); }, up: () => ev('pointerup', 0, 0), cancel: () => ev('pointercancel', 0, 0) };
+}
+
+test('swipe right past the threshold runs Done; swipe left runs Later; no render happens mid-drag', () => {
+  const h = load({ now: SEP, state: lapsedReader() });
+  const t = toasts(h);
+  const top = h.json('getTodayCards()')[0];
+  let c = fakeCard(h, top.id, String(top.current + 7));
+  h.run('var __renders = 0, __render = render; render = function () { __renders++; return __render(); };');
+  c.drag(150);
+  assert.match(c.el.style.transform, /^translateX\(150px\) rotate\(/);
+  assert.ok(c.classes.has('dragging') && c.el.captured === 1);
+  assert.equal(h.run('__renders'), 0);
+  assert.equal(h.run('P.sessions.length'), lapsedReader().sessions.length, 'nothing is written before release');
+  c.up();
+  assert.equal(h.run('P.sessions[P.sessions.length - 1].pagesRead'), 7);
+  assert.equal(h.run('__renders'), 1);
+  const next = h.json('getTodayCards()')[0];
+  c = fakeCard(h, next.id, '');
+  c.drag(-150);
+  c.up();
+  assert.ok(h.json('P.cardDefers')[next.id]);
+  assert.deepEqual(t.list(), [`Logged 7 pp of ${top.title} · Undo`, 'Moved to tomorrow · Undo']);
+});
+
+test('swipe: a short drag springs back, a vertical drag is left to the scroller, a cancel commits nothing', () => {
+  const h = load({ now: SEP, state: lapsedReader() });
+  const before = h.storage.curriculum_v4_state;
+  const top = h.json('getTodayCards()')[0];
+  const c = fakeCard(h, top.id, String(top.stopAt));
+  // The harness clock is fixed, so move it: a 40px drag released in 0 ms would be a flick.
+  let clock = new Date(SEP).getTime();
+  const slow = () => h.setNow(clock += 700);
+  c.drag(40); slow(); c.up();
+  assert.equal(c.el.style.transform, '');
+  assert.ok(!c.classes.has('dragging'));
+  c.drag(10, 200); slow(); c.up();
+  assert.equal(c.el.style.transform, '', 'a vertical move never moves the card');
+  assert.equal(c.el.captured, 1, 'and never captures the pointer');
+  c.drag(200); c.cancel();
+  assert.equal(c.el.style.transform, '');
+  c.drag(200, 0, true); c.up();
+  assert.equal(h.storage.curriculum_v4_state, before, 'a drag that starts on a control is ignored');
+  assert.equal(h.run('P.sessions.length'), lapsedReader().sessions.length);
+});
+
+test('swipe right with no usable page snaps the card back and toasts', () => {
+  const h = load({ now: SEP, state: lapsedReader() });
+  const t = toasts(h);
+  const top = h.json('getTodayCards()')[0];
+  const c = fakeCard(h, top.id, String(top.current));
+  c.drag(200); c.up();
+  assert.equal(c.el.style.transform, '');
+  assert.deepEqual(t.list(), ['Set the page you stopped at']);
+  assert.equal(h.run('P.sessions.length'), lapsedReader().sessions.length);
+});
+
+test('swipe commit: the card flies off for about 180 ms, then the action runs once; reduced motion skips it', () => {
+  const h = load({ now: SEP, state: lapsedReader() });
+  toasts(h);
+  const timers = [];
+  h.ctx.setTimeout = (fn, ms) => { timers.push({ fn, ms }); return 1; };
+  h.ctx.window.matchMedia = () => ({ matches: false });
+  const top = h.json('getTodayCards()')[0];
+  const c = fakeCard(h, top.id, String(top.current + 4));
+  c.drag(200); c.up();
+  assert.ok(c.classes.has('card-leaving'));
+  assert.match(c.el.style.transform, /^translateX\(130%\)/);
+  assert.equal(h.run('P.sessions.length'), lapsedReader().sessions.length, 'not yet');
+  h.run("commitCard('done'); commitCard('later')");
+  assert.equal(timers.length, 1, 'a second commit during the animation is ignored');
+  assert.equal(timers[0].ms, 180);
+  timers[0].fn();
+  assert.equal(h.run('P.sessions[P.sessions.length - 1].pagesRead'), 4);
+
+  const r = load({ now: SEP, state: lapsedReader() });
+  toasts(r);
+  r.ctx.window.matchMedia = () => ({ matches: true });
+  const rc = fakeCard(r, top.id, String(top.current + 4));
+  rc.drag(-200); rc.up();
+  assert.ok(r.json('P.cardDefers')[top.id], 'reduced motion: the action runs at once');
+  assert.ok(!rc.classes.has('card-leaving'));
+});
+
+test('keys: right arrow = Done, left arrow = Later, Z = Undo, Enter in Stopped at = Done', () => {
+  const h = load({ now: SEP, state: lapsedReader() });
+  const t = toasts(h);
+  h.run(`var __key = function (key, target, mods) {
+    var e = Object.assign({ key: key, target: target || { tagName: 'BODY' }, prevented: 0, preventDefault: function () { e.prevented++; } }, mods || {});
+    onCardKeydown(e); return e.prevented; };`);
+  const [a, b] = h.json('getTodayCards()');
+  assert.equal(h.run("__key('z')"), 0, 'nothing to undo: Z is left alone');
+  assert.equal(h.run("__key('ArrowLeft')"), 1);
+  assert.ok(h.json('P.cardDefers')[a.id]);
+  h.run("__key('Z')");
+  assert.deepEqual(h.json('P.cardDefers'), {});
+  stopField(h, String(a.stopAt)); // the rendered field holds the prefill
+  h.run("__key('ArrowRight')");
+  assert.equal(h.run(`getCurrentPage(${JSON.stringify(a.key)})`), a.stopAt, 'the prefilled slice is logged');
+  stopField(h, String(b.current + 12));
+  assert.equal(h.run("__key('Enter', { tagName: 'INPUT', id: 'card-stopped' })"), 1);
+  assert.equal(h.run(`getCurrentPage(${JSON.stringify(b.key)})`), b.current + 12);
+  assert.deepEqual(t.list(), ['Moved to tomorrow · Undo', 'Undone', `Logged ${a.slice} pp of ${a.title} · Undo`, `Logged 12 pp of ${b.title} · Undo`]);
+});
+
+test('keys: ignored in a field, with a modal open, off This Week, with a modifier, and off today', () => {
+  const h = load({ now: SEP, state: lapsedReader() });
+  toasts(h);
+  h.run(`var __key = function (key, target, mods) {
+    onCardKeydown(Object.assign({ key: key, target: target || { tagName: 'BODY' }, preventDefault: function () {} }, mods || {})); };`);
+  const before = h.storage.curriculum_v4_state;
+  for (const tag of ['INPUT', 'SELECT', 'TEXTAREA']) h.run(`__key('ArrowRight', { tagName: '${tag}' }); __key('ArrowLeft', { tagName: '${tag}' }); __key('Enter', { tagName: '${tag}', id: 'session-pages' })`);
+  h.run("__key('ArrowRight', { tagName: 'DIV', isContentEditable: true })");
+  h.run("__key('ArrowRight', null, { ctrlKey: true }); __key('ArrowLeft', null, { metaKey: true }); __key('ArrowLeft', null, { altKey: true })");
+  h.run("openModal('data', {}); __key('ArrowRight'); __key('ArrowLeft'); closeModal()");
+  h.run("S.tab = 'timeline'; __key('ArrowRight'); __key('ArrowLeft'); S.tab = 'this-week'");
+  h.run("S.viewDate = '2026-09-20'; __key('ArrowRight'); __key('ArrowLeft'); S.viewDate = null");
+  h.run("__key('Enter'); __key('a'); __key('ArrowUp')");
+  assert.equal(h.storage.curriculum_v4_state, before);
+  assert.equal(h.run('P.sessions.length'), lapsedReader().sessions.length);
+});
+
+test('a tab reopened on a new local day re-renders once; the same day, a hidden tab or an open modal does not', () => {
+  const h = load({ now: '2026-09-23T22:00:00', state: lapsedReader() });
+  h.run("deferCard(getTodayCards()[0].id); render()");
+  h.run('var __renders = 0, __render = render; render = function () { __renders++; return __render(); };');
+  h.run('refreshOnNewDay()');
+  assert.equal(h.run('__renders'), 0, 'same day');
+  h.setNow('2026-09-24T07:00:00');
+  h.run("document.hidden = true; refreshOnNewDay(); document.hidden = false");
+  assert.equal(h.run('__renders'), 0, 'hidden');
+  h.run("modalState = { type: 'data' }; refreshOnNewDay(); modalState = null");
+  assert.equal(h.run('__renders'), 0, 'a modal is open');
+  h.run('refreshOnNewDay(); refreshOnNewDay()');
+  assert.equal(h.run('__renders'), 1);
+  assert.equal(h.json('getTodayCards()').length, 2, 'yesterday\'s defer has expired');
+});

@@ -89,6 +89,7 @@ const DEFAULT_PERSISTENT = {
   bookEndOverrides: {},
   bookCompleted: {},
   bookShelved: {},        // v28 Now & Shelf: {bookKey: true} = out of the plan, no deadline
+  cardDefers: {},         // v30: {cardId: {until: 'YYYY-MM-DD', at: [ts, ...]}} = a Today card swiped to a later day
   pageBeforeDone: {},     // v29: {bookKey: page} = the page a book was on when Mark Done overwrote it; Reopen restores it
   deliverablesDone: {},
   sessions: [],
@@ -138,6 +139,7 @@ function normalizePersistent(merged) {
   // Rejects arrays too: keys set on an array vanish when it is saved as JSON.
   if (!merged.bookShelved || typeof merged.bookShelved !== 'object' || Array.isArray(merged.bookShelved)) merged.bookShelved = {};
   if (!merged.pageBeforeDone || typeof merged.pageBeforeDone !== 'object' || Array.isArray(merged.pageBeforeDone)) merged.pageBeforeDone = {};
+  if (!merged.cardDefers || typeof merged.cardDefers !== 'object' || Array.isArray(merged.cardDefers)) merged.cardDefers = {};
   if (!merged.deliverablesDone || typeof merged.deliverablesDone !== 'object') merged.deliverablesDone = {};
   if (!Array.isArray(merged.sessions)) merged.sessions = [];
   if (!Array.isArray(merged.leverageLog)) merged.leverageLog = [];
@@ -525,7 +527,7 @@ function toggleDeliverable(topicId, subLetter, weekId) {
 }
 
 // ── SESSION LOGGING ──
-function logSession(bookKey, pagesRead, durationMin, notes, isoDate) {
+function logSession(bookKey, pagesRead, durationMin, notes, isoDate, src) {
   // Default to now; if an ISO date (YYYY-MM-DD) is provided, anchor the session
   // to noon local time on that day so backdated logs slot cleanly into the streak.
   let ts;
@@ -538,7 +540,9 @@ function logSession(bookKey, pagesRead, durationMin, notes, isoDate) {
   const pages = Math.max(0, +pagesRead || 0);
   const dur = Math.max(0, +durationMin || 0);
   const safeBookKey = (bookKey && BOOK_PROGRESS[bookKey]) ? bookKey : '';
-  P.sessions.push({ ts, bookKey: safeBookKey, pagesRead: pages, durationMin: dur, notes: notes || '' });
+  // v30: optional `src` ('card') tags where the session came from. Spread only
+  // when given, so modal sessions keep their shape.
+  P.sessions.push({ ts, bookKey: safeBookKey, pagesRead: pages, durationMin: dur, notes: notes || '', ...(src ? { src } : {}) });
   if (safeBookKey && pages > 0) {
     const book = BOOK_PROGRESS[safeBookKey];
     const cur = getCurrentPage(safeBookKey);
@@ -1082,34 +1086,195 @@ function getWeeklyDemand() {
   return { total, perBook };
 }
 
-// v29: the Read Now card. Picks the book actually being read, not the one
-// with the biggest gap (an overdue book's weeks-remaining floors at 1, so its
-// gap is every page left and it always won). Order, among active books:
-//   1. most recent session in the last 14 days
-//   2. else the non-overdue book with the nearest end week
-//   3. else the overdue book with the fewest pages left
-// The aim is the plan's rate for that book capped at one focus lane, so it is
-// always doable. getWeeklyDemand() itself is untouched: splitting rate from
-// backlog is Session 2 (P1-5). Returns null when nothing is active.
-function getReadNowSuggestion() {
+// The reading queue: every active book, in the order you would read them.
+// v29's Read Now rules, generalized from one book to a list:
+//   1. books with a session in the last 14 days, most recent first
+//   2. then non-overdue books, nearest end week first
+//   3. then overdue books, fewest pages left first
+// An overdue book's weeks-remaining floors at 1, so its plan rate is every
+// page left; `aim` caps that at one focus lane, so it is always doable.
+// getWeeklyDemand() itself is untouched: splitting rate from backlog is
+// Session 2 (P1-5).
+function getReadingQueue() {
   const active = getActiveBookEntries();
-  if (!active.length) return null;
+  if (!active.length) return [];
   const cIdx = CURRENT_MONTH_IDX * 4 + CURRENT_WEEK_OF_MONTH;
   const left = k => Math.max(0, (BOOK_PROGRESS[k].totalPages || 0) - getCurrentPage(k));
   const lastTs = {};
   getSessionsInRange(14).forEach(s => {
     if (s && typeof s.ts === 'number' && s.ts > (lastTs[s.bookKey] || 0)) lastTs[s.bookKey] = s.ts;
   });
+  const overdue = k => weekIdx(getEndWeek(k)) < cIdx;
   const by = fn => (a, b) => fn(a[0]) - fn(b[0]) || left(a[0]) - left(b[0]) || (a[0] < b[0] ? -1 : 1);
   const recent = active.filter(([k]) => lastTs[k]).sort(by(k => -lastTs[k]));
-  const onTime = active.filter(([k]) => weekIdx(getEndWeek(k)) >= cIdx).sort(by(k => weekIdx(getEndWeek(k))));
-  const [key, book] = recent[0] || onTime[0] || [...active].sort(by(left))[0];
-  const planRate = getWeeklyDemand().perBook[key] || 0;
+  const rest = active.filter(([k]) => !lastTs[k]);
+  const onTime = rest.filter(([k]) => !overdue(k)).sort(by(k => weekIdx(getEndWeek(k))));
+  const late = rest.filter(([k]) => overdue(k)).sort(by(left));
+  const perBook = getWeeklyDemand().perBook;
   const lane = readingLanePace();
-  const logged = getSessionsInRange(7)
-    .filter(s => s.bookKey === key)
-    .reduce((sum, s) => sum + (+s.pagesRead || 0), 0);
-  return { key, book, currentPage: getCurrentPage(key), aim: Math.min(planRate, lane), planRate, lane, logged };
+  const week = getSessionsInRange(7);
+  return [...recent, ...onTime, ...late].map(([key, book]) => {
+    const planRate = perBook[key] || 0;
+    const logged = week.filter(s => s.bookKey === key).reduce((sum, s) => sum + (+s.pagesRead || 0), 0);
+    return { key, book, currentPage: getCurrentPage(key), aim: Math.min(planRate, lane), planRate, lane, logged, left: left(key), overdue: overdue(key) };
+  });
+}
+
+// v29's accessor, kept for its callers and tests: the head of the queue.
+function getReadNowSuggestion() {
+  return getReadingQueue()[0] || null;
+}
+
+// ── TODAY CARDS (v30) ──
+// The top of This Week is a deck: one card = one thing to do today. Reading
+// cards for at most 2 books (the syllabus caps deep reads at 2, and a lane is
+// half of capacity), then one practice card per undone deliverable of the
+// current curriculum week. Done and Later are the only moves.
+//
+// Nothing here feeds pacing: a defer writes only P.cardDefers, and the slice
+// is a daily share of the capped weekly aim that never grows to catch up, so
+// the deck is safe before Session 2 splits rate from backlog.
+const CARD_PREFILL = true; // false: Stopped at starts blank and Done needs a page
+let _lastCardAction = null; // one-deep undo, in memory only
+
+// Normalizing accessor: P.cardDefers arrives from the gist and imports, so a
+// malformed entry reads as "never deferred".
+function getCardDefer(id) {
+  const d = P.cardDefers && Object.prototype.hasOwnProperty.call(P.cardDefers, id) ? P.cardDefers[id] : null;
+  if (!d || typeof d !== 'object' || Array.isArray(d)) return null;
+  if (typeof d.until !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(d.until)) return null;
+  return { until: d.until, at: Array.isArray(d.at) ? d.at.filter(t => typeof t === 'number' && isFinite(t)) : [] };
+}
+
+// Every candidate card for today, in deck order, each with `cleared`:
+// null (still to do), 'logged' (a session for the book exists today, from a
+// card or the modal) or 'deferred' (swiped to a later day). Done deliverables
+// are never candidates. Pure: derived from P and the clock, no writes.
+function buildTodayCards() {
+  const today = todayIso();
+  const weekAgo = Date.now() - 7 * 86400000;
+  const deferState = id => {
+    const d = getCardDefer(id);
+    return { deferred: !!d && d.until > today, count: d ? d.at.filter(t => t >= weekAgo).length : 0 };
+  };
+  const ab = getAutobalanceConfig();
+  const unmeasured = !(ab.capacityMode === 'manual' && ab.manualCapacity) && getMeasuredCapacity().value == null;
+  const cards = [];
+  getReadingQueue().filter(q => q.left > 0).slice(0, 2).forEach(q => {
+    const id = 'read:' + q.key, st = deferState(id);
+    const slice = Math.min(q.left, Math.max(1, Math.ceil(q.aim / 7)));
+    const loggedToday = P.sessions.some(s => s && s.bookKey === q.key && localDayKey(s.ts) === today);
+    const lines = [`This week ${q.logged} of ~${q.aim} pp`];
+    if (q.overdue) lines.push('past target');
+    if (st.count) lines.push(`Deferred ${st.count}× this week`);
+    if (unmeasured) lines.push('pace not measured yet');
+    cards.push({
+      id, kind: 'read', key: q.key, title: q.book.title, topic: +q.book.topic || 2,
+      current: q.currentPage, total: q.book.totalPages, aim: q.aim, slice, stopAt: q.currentPage + slice,
+      lines, deferCount: st.count, cleared: loggedToday ? 'logged' : st.deferred ? 'deferred' : null,
+    });
+  });
+  T.forEach(t => (t.subs || []).forEach(sub => (sub.weeks || []).forEach(w => {
+    if (!w || w.wk !== CURRENT_WEEK_KEY || !w.del || isDeliverableDone(t.id, sub.l, w.wk)) return;
+    const key = deliverableKey(t.id, sub.l, w.wk), id = 'del:' + key;
+    if (cards.some(c => c.id === id)) return;
+    const st = deferState(id);
+    const lines = [w.focus, [w.res, w.pages].filter(x => x && x !== '—').join(' · ')].filter(Boolean);
+    if (st.count) lines.push(`Deferred ${st.count}× this week`);
+    cards.push({
+      id, kind: 'del', key, title: w.del, topic: t.id, label: `${t.short || '#' + t.id} · ${sub.n || sub.l}`,
+      lines, deferCount: st.count, cleared: st.deferred ? 'deferred' : null,
+    });
+  })));
+  return cards;
+}
+
+// The deck as shown: today's cards still to do, top card first.
+function getTodayCards() {
+  return buildTodayCards().filter(c => !c.cleared);
+}
+
+// The page a Done would log to, or null when there is none to log. `raw` is
+// the Stopped at field; undefined (no field: keys, tests) takes the prefill.
+function cardStopPage(card, raw) {
+  if (raw === undefined || raw === null) return CARD_PREFILL ? card.stopAt : null;
+  if (String(raw).trim() === '') return null;
+  const n = Math.min(Math.round(+raw), card.total);
+  return (isNaN(n) || n <= card.current) ? null : n;
+}
+
+// Swipe right. Reading: log stoppedAt - current pages through logSession,
+// tagged src 'card'. Practice: set the deliverable done (explicit set; no
+// session, so the streak and pace are untouched). One save either way.
+// Returns {ok, msg}; a reading card with no usable page logs nothing.
+function completeCard(id, stoppedAt) {
+  const card = getTodayCards().find(c => c.id === id);
+  if (!card) return { ok: false };
+  if (card.kind === 'read') {
+    const page = cardStopPage(card, stoppedAt);
+    if (page === null) return { ok: false, msg: 'Set the page you stopped at' };
+    const pages = page - card.current;
+    logSession(card.key, pages, 0, '', todayIso(), 'card');
+    const session = P.sessions[P.sessions.length - 1];
+    _lastCardAction = { type: 'read', session, ts: session.ts, bookKey: card.key };
+    return { ok: true, msg: `Logged ${pages} pp of ${card.title}` };
+  }
+  const had = Object.prototype.hasOwnProperty.call(P.deliverablesDone, card.key);
+  _lastCardAction = { type: 'del', key: card.key, had, prev: P.deliverablesDone[card.key] };
+  P.deliverablesDone[card.key] = true;
+  savePersistent();
+  return { ok: true, msg: 'Marked done' };
+}
+
+// Swipe left: hide the card until tomorrow (local day). Writes P.cardDefers
+// and nothing else: no session, no page, no schedule change. `at` keeps the
+// defer times of the last 14 days so the card can say how often it was put
+// off; stale and malformed entries are dropped on the same write. One save.
+function deferCard(id) {
+  const card = getTodayCards().find(c => c.id === id);
+  if (!card) return { ok: false };
+  const today = todayIso();
+  const cutoff = Date.now() - 14 * 86400000;
+  const had = Object.prototype.hasOwnProperty.call(P.cardDefers, id);
+  _lastCardAction = { type: 'defer', id, had, prev: had ? JSON.parse(JSON.stringify(P.cardDefers[id])) : null };
+  Object.keys(P.cardDefers).forEach(k => {
+    const d = getCardDefer(k);
+    const at = d ? d.at.filter(t => t >= cutoff) : [];
+    if (!d || (d.until <= today && !at.length)) delete P.cardDefers[k];
+    else P.cardDefers[k] = { until: d.until, at };
+  });
+  const tomorrow = new Date(today + 'T12:00:00');
+  tomorrow.setDate(tomorrow.getDate() + 1);
+  const prior = getCardDefer(id);
+  P.cardDefers[id] = { until: localDayKey(tomorrow), at: [...(prior ? prior.at : []), Date.now()] };
+  savePersistent();
+  return { ok: true, msg: 'Moved to tomorrow' };
+}
+
+// Reverse exactly the last card action. The session is found by reference,
+// falling back to ts + bookKey (a pull or import rebuilds P.sessions).
+function undoCardAction() {
+  const a = _lastCardAction;
+  if (!a) return { ok: false, msg: 'Nothing to undo' };
+  _lastCardAction = null;
+  if (a.type === 'read') {
+    let idx = P.sessions.indexOf(a.session);
+    if (idx < 0) for (let i = P.sessions.length - 1; i >= 0; i--) {
+      if (P.sessions[i] && P.sessions[i].ts === a.ts && P.sessions[i].bookKey === a.bookKey) { idx = i; break; }
+    }
+    if (idx < 0) return { ok: false, msg: 'Nothing to undo' };
+    deleteSession(idx);
+    return { ok: true, msg: 'Undone' };
+  }
+  if (a.type === 'del') {
+    if (a.had) P.deliverablesDone[a.key] = a.prev;
+    else delete P.deliverablesDone[a.key];
+  } else {
+    if (a.had) P.cardDefers[a.id] = a.prev;
+    else delete P.cardDefers[a.id];
+  }
+  savePersistent();
+  return { ok: true, msg: 'Undone' };
 }
 
 // ── AUTOBALANCE SOLVER — FOCUS MODE (P2 #2.3) ──

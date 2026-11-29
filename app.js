@@ -19,7 +19,7 @@
 const APP_VERSION = 'v29 | 2026-11-28 daily-use';
 
 // ── STATE & PERSISTENCE ──
-let S = { tab:"this-week", zoom:"monthly", tier:"all", detail:3, viewDate: null /* 'YYYY-MM-DD' or null = today */, bookOverlay: true, topicFilter: null /* null = all topics; otherwise Set<number> */, topicFilterOpen: false, shelfOpen: null /* null = auto */ };
+let S = { tab:"this-week", zoom:"monthly", tier:"all", detail:3, viewDate: null /* 'YYYY-MM-DD' or null = today */, bookOverlay: true, topicFilter: null /* null = all topics; otherwise Set<number> */, topicFilterOpen: false, shelfOpen: null /* null = auto */, sections: { books: false, streak: false, clusters: false } /* v30: This Week <details> open state */ };
 
 // v29: view state (tab, zoom, detail) survives a reload, including the
 // stale-week reload. It lives under its own localStorage key, never inside P,
@@ -33,12 +33,22 @@ function loadUiState() {
     S.tab = tabs.includes(u.tab) ? u.tab : 'this-week';
     if (u.zoom === 'monthly' || u.zoom === 'weekly') S.zoom = u.zoom;
     if ([1, 2, 3, 4, 5].includes(u.detail)) S.detail = u.detail;
+    if (u.sections && typeof u.sections === 'object') {
+      Object.keys(S.sections).forEach(k => { if (typeof u.sections[k] === 'boolean') S.sections[k] = u.sections[k]; });
+    }
   } catch (_) { S.tab = 'this-week'; }
 }
 function saveUiState() {
-  try { localStorage.setItem(UI_KEY, JSON.stringify({ tab: S.tab, zoom: S.zoom, detail: S.detail })); } catch (_) {}
+  try { localStorage.setItem(UI_KEY, JSON.stringify({ tab: S.tab, zoom: S.zoom, detail: S.detail, sections: S.sections })); } catch (_) {}
 }
 loadUiState();
+// v30: remember a This Week section's open state. No render(): the browser
+// has already opened or closed the <details>.
+function setSectionOpen(key, open) {
+  if (!Object.prototype.hasOwnProperty.call(S.sections, key)) return;
+  S.sections[key] = !!open;
+  saveUiState();
+}
 
 // ── VIEWING DATE (header nav + backdated log default) ──
 // Local-time "YYYY-MM-DD" key. Use this everywhere we bucket sessions or
@@ -1863,6 +1873,18 @@ function renderThisWeek() {
   // not dates, so the banner's main action becomes Right-size.
   const shelf = getShelfLists();
 
+  // v30: everything below the deck that isn't today's action sits behind a
+  // <details>, closed by default. Open state lives in S.sections and is saved
+  // with the per-device view state, never in P. data-rendered-open lets the
+  // toggle listener tell a user click from the toggle that inserting
+  // <details open> fires by itself.
+  const clusters = getActiveClusters();
+  const section = (key, title, count, body) => `
+    <details class="tw-section" data-section="${key}" data-rendered-open="${S.sections[key] ? 1 : 0}"${S.sections[key] ? ' open' : ''}>
+      <summary class="tw-summary"><span>${title}</span><span class="tw-count">${count}</span></summary>
+      <div class="tw-body">${body}</div>
+    </details>`;
+
   return `
     ${showRebalanceBanner ? `
       <div class="rebalance-banner">
@@ -1879,8 +1901,6 @@ function renderThisWeek() {
     ` : ''}
 
     ${renderDeck()}
-
-    ${renderShelfPanel(activeBooks.length)}
 
     <div class="stats-strip">
       <div class="stat-card">
@@ -1905,26 +1925,27 @@ function renderThisWeek() {
       </div>
     </div>
 
-    <div class="streak-wrap">
-      <div class="streak-head">
-        <div style="font-size:11px;font-family:'DM Mono',monospace;color:var(--text-muted);text-transform:uppercase;letter-spacing:0.08em;">Last 35 Days</div>
-        <div style="font-size:10px;color:var(--text-muted);font-family:'DM Mono',monospace;">${last30.reduce((s,x)=>s+(x.pagesRead||0),0)} pages logged</div>
-      </div>
-      ${renderStreakGrid()}
-    </div>
+    ${renderShelfPanel(activeBooks.length)}
 
-    ${activeBooks.length > 0 ? `
-      <div class="sec-title"><span class="desktop-only">Active Reading — This Week's Pace</span><span class="mobile-only">Active Reading</span></div>
-      ${activeBooks.map(([k,b]) => renderBookProgress(k, b)).join('')}
-    ` : ''}
+    ${section('books', 'Books in play', `${activeBooks.length} active · ${upcomingBooks.length} upcoming`, `
+      ${activeBooks.length > 0 ? `
+        <div class="sec-title"><span class="desktop-only">Active Reading — This Week's Pace</span><span class="mobile-only">Active Reading</span></div>
+        ${activeBooks.map(([k,b]) => renderBookProgress(k, b)).join('')}
+      ` : ''}
+      ${upcomingBooks.length > 0 ? `
+        <div class="sec-title"><span class="desktop-only">Upcoming — Starts in Next 4 Weeks</span><span class="mobile-only">Upcoming (4 wks)</span></div>
+        ${upcomingBooks.map(([k,b]) => renderBookProgress(k, b)).join('')}
+      ` : ''}
+      ${activeBooks.length + upcomingBooks.length === 0 ? '<div class="tw-empty">No books active or starting in the next 4 weeks.</div>' : ''}
+    `)}
 
-    ${upcomingBooks.length > 0 ? `
-      <div class="sec-title"><span class="desktop-only">Upcoming — Starts in Next 4 Weeks</span><span class="mobile-only">Upcoming (4 wks)</span></div>
-      ${upcomingBooks.map(([k,b]) => renderBookProgress(k, b)).join('')}
-    ` : ''}
+    ${section('streak', 'Last 35 days', `${last30.reduce((s,x)=>s+(x.pagesRead||0),0)} pages logged`, `
+      <div class="streak-wrap">${renderStreakGrid()}</div>
+    `)}
 
-    <div class="sec-title"><span class="desktop-only">Syntopic Reading Clusters — Active</span><span class="mobile-only">Active Clusters</span></div>
-    ${getActiveClusters().map(({c, color}) => renderCluster(c, color)).join('')}
+    ${section('clusters', 'Active clusters', `${clusters.length}`, `
+      ${clusters.length ? clusters.map(({c, color}) => renderCluster(c, color)).join('') : '<div class="tw-empty">No syntopic cluster is active this month.</div>'}
+    `)}
   `;
 }
 
@@ -3465,6 +3486,14 @@ function bind() {
         render();
         const panel = document.getElementById('shelf-details');
         if (panel && panel.scrollIntoView) panel.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      });
+    });
+    // v30: This Week sections remember their open state (see setSectionOpen).
+    document.querySelectorAll('[data-section]').forEach(el => {
+      el.addEventListener('toggle', () => {
+        if (el.open === (el.dataset.renderedOpen === '1')) return;
+        el.dataset.renderedOpen = el.open ? '1' : '0';
+        setSectionOpen(el.dataset.section, el.open);
       });
     });
     // Inserting <details open> fires 'toggle' by itself, so only record a

@@ -590,3 +590,75 @@ test('a tab reopened on a new local day re-renders once; the same day, a hidden 
   assert.equal(h.run('__renders'), 1);
   assert.equal(h.json('getTodayCards()').length, 2, 'yesterday\'s defer has expired');
 });
+
+// ── Step 4: This Week reorganized ──
+
+const sectionTag = (html, key) => (new RegExp(`<details class="tw-section" data-section="${key}"[^>]*>`).exec(html) || [''])[0];
+
+test('This Week order: banner, deck, more-books line, stats, Now & Shelf, then the three sections', () => {
+  const html = load({ now: SEP, state: lapsedReader() }).run('renderThisWeek()');
+  const marks = ['rebalance-banner', 'id="deck"', 'class="deck-more"', 'stats-strip', 'id="shelf-details"', 'data-section="books"', 'data-section="streak"', 'data-section="clusters"'];
+  const pos = marks.map(m => html.indexOf(m));
+  assert.ok(pos.every(p => p >= 0), `missing: ${marks.filter((m, i) => pos[i] < 0)}`);
+  assert.deepEqual([...pos].sort((a, b) => a - b), pos);
+});
+
+test('This Week sections are closed by default and nothing was deleted from them', () => {
+  const h = load({ now: SEP, state: lapsedReader() });
+  const html = h.run('renderThisWeek()');
+  for (const k of ['books', 'streak', 'clusters']) {
+    assert.ok(sectionTag(html, k), k);
+    assert.ok(!/\sopen>/.test(sectionTag(html, k)), `${k} starts closed`);
+    assert.ok(sectionTag(html, k).includes('data-rendered-open="0"'));
+  }
+  const books = html.slice(html.indexOf('data-section="books"'), html.indexOf('data-section="streak"'));
+  for (const [k] of h.json('getActiveBookEntries()')) {
+    assert.ok(books.includes(`data-mark-complete="${k}"`) && books.includes(`data-shelve="${k}"`) && books.includes(`data-modal="edit-book" data-book="${k}"`), `${k} keeps its buttons`);
+  }
+  assert.ok(books.includes('OVERDUE'), 'the pace pills are still there');
+  assert.match(books, /Books in play<\/span><span class="tw-count">4 active · \d+ upcoming/);
+  const streak = html.slice(html.indexOf('data-section="streak"'), html.indexOf('data-section="clusters"'));
+  assert.ok(streak.includes('streak-grid') || streak.includes('streak-cell') || streak.includes('streak-wrap'));
+  assert.match(streak, /Last 35 days<\/span><span class="tw-count">\d+ pages logged/);
+  const may = load({ now: MAY, state: defaults() }).run('renderThisWeek()');
+  assert.ok(may.slice(may.indexOf('data-section="books"')).includes('Priority cut'), 'priority-cut chapter lists survive');
+});
+
+test('This Week sections: open state is kept in S, saved under curriculum_ui, restored, and never synced', () => {
+  const h = load({ now: SEP, state: lapsedReader() });
+  const w = h.writes();
+  h.run("setSectionOpen('books', true); setSectionOpen('clusters', true); setSectionOpen('nope', true)");
+  assert.equal(h.writes() - w, 2, 'the unknown key writes nothing');
+  assert.deepEqual(JSON.parse(h.storage.curriculum_ui).sections, { books: true, streak: false, clusters: true });
+  let html = h.run('renderThisWeek()');
+  assert.match(sectionTag(html, 'books'), /data-rendered-open="1" open>/);
+  assert.ok(!/\sopen>/.test(sectionTag(html, 'streak')));
+  const r = load({ now: SEP, state: lapsedReader(), ui: h.storage.curriculum_ui });
+  assert.deepEqual(r.json('S.sections'), { books: true, streak: false, clusters: true });
+  html = r.run('renderThisWeek()');
+  assert.match(sectionTag(html, 'clusters'), /\sopen>/);
+  r.run("setSectionOpen('books', false); savePersistent(); exportState()");
+  assert.equal(JSON.parse(r.storage.curriculum_ui).sections.books, false);
+  for (const blob of [r.run('JSON.stringify(statePayload())'), r.exported[0], r.storage.curriculum_v4_state]) {
+    assert.ok(!blob.includes('"sections"'));
+  }
+});
+
+test('This Week sections: junk in the saved view state falls back to closed', () => {
+  for (const sections of ['open', 7, null, [], { books: 'yes', streak: 1, clusters: null, extra: true }]) {
+    const h = load({ ui: { tab: 'this-week', sections } });
+    assert.deepEqual(h.json('S.sections'), { books: false, streak: false, clusters: false }, JSON.stringify(sections));
+    h.run('render()');
+    assert.deepEqual(h.errors, []);
+  }
+  assert.deepEqual(load({ ui: { tab: 'log' } }).json('S.sections'), { books: false, streak: false, clusters: false }, 'a v29 view state has no sections');
+});
+
+test('Books in play with nothing active or upcoming says so; the Now & Shelf auto-open rule is unchanged', () => {
+  const h = load({ now: SEP, state: lapsedReader() });
+  h.run('shelveBooks(getShelfLists().inPlan)');
+  const html = h.run('renderThisWeek()');
+  assert.ok(html.includes('No books active or starting in the next 4 weeks.'));
+  assert.match(html, /id="shelf-details"[^>]*\sopen>/, 'nothing in play: the shelf opens by itself');
+  assert.ok(html.includes('Nothing in play this week'));
+});

@@ -394,7 +394,9 @@ test('topic tabs: a topic without a short label falls back to #id', () => {
 test('view state: tab, zoom and detail are saved under curriculum_ui and restored at startup', () => {
   const h = load({ state: defaults() });
   h.run("S.tab = 't7'; S.zoom = 'weekly'; S.detail = 5; saveUiState()");
-  assert.deepEqual(JSON.parse(h.storage.curriculum_ui), { tab: 't7', zoom: 'weekly', detail: 5 });
+  const saved = JSON.parse(h.storage.curriculum_ui);
+  // v30 added `sections` (This Week open state) to the same key.
+  assert.deepEqual({ tab: saved.tab, zoom: saved.zoom, detail: saved.detail }, { tab: 't7', zoom: 'weekly', detail: 5 });
   const r = load({ state: defaults(), ui: h.storage.curriculum_ui });
   assert.deepEqual(r.json('[S.tab, S.zoom, S.detail]'), ['t7', 'weekly', 5]);
   assert.deepEqual(r.errors, []);

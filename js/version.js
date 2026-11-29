@@ -2,4 +2,4 @@
 // ── VERSION ──
 // Bump in each ship commit, then run `npm run stamp` (see README · Deploy).
 // Shown in the menu footer; after a deploy, the live check greps for it.
-export const APP_VERSION = 'v33 | 2026-11-29 reading-room';
+export const APP_VERSION = 'v34 | 2026-11-29 icon';

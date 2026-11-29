@@ -1,3 +1,4 @@
+// @ts-check
 // ============================================================================
 // data.js — Curriculum content
 //
@@ -19,35 +20,35 @@
 // rendered "current" for backdating; see VIEW_INFO usage in app.js.
 
 // Months in curriculum (May 2026 → Jun 2027)
-const ML = ["M","J","J","A","S","O","N","D","J","F","M","A","M","J"];
-const MF = ["May","Jun","Jul","Aug","Sep","Oct","Nov","Dec","Jan","Feb","Mar","Apr","May","Jun"];
-const MY = [2026,2026,2026,2026,2026,2026,2026,2026,2027,2027,2027,2027,2027,2027];
+export const ML = ["M","J","J","A","S","O","N","D","J","F","M","A","M","J"];
+export const MF = ["May","Jun","Jul","Aug","Sep","Oct","Nov","Dec","Jan","Feb","Mar","Apr","May","Jun"];
+export const MY = [2026,2026,2026,2026,2026,2026,2026,2026,2027,2027,2027,2027,2027,2027];
 
 // Week index helpers — convert "May W3" → global week index
-function weekKey(mIdx, wNum) { return `${mIdx}-W${wNum}`; }
+export function weekKey(mIdx, wNum) { return `${mIdx}-W${wNum}`; }
 
 // Map a real Date → curriculum month index (May 2026 = 0)
-function dateToMonthIdx(d) {
+export function dateToMonthIdx(d) {
   const months = (d.getFullYear() - 2026) * 12 + (d.getMonth() - 4); // May = JS month 4
   return Math.max(0, Math.min(MF.length - 1, months));
 }
-function dateToWeekOfMonth(d) {
+export function dateToWeekOfMonth(d) {
   // Quartile the month into 4 weeks: days 1-7=W1, 8-14=W2, 15-21=W3, 22+=W4
   return Math.max(1, Math.min(4, Math.floor((d.getDate() - 1) / 7) + 1));
 }
 
-const _NOW = new Date();
-const TODAY = { year: _NOW.getFullYear(), month: _NOW.getMonth() + 1, day: _NOW.getDate() };
-const CURRENT_MONTH_IDX = dateToMonthIdx(_NOW);
-const CURRENT_WEEK_OF_MONTH = dateToWeekOfMonth(_NOW);
-const CURRENT_WEEK_KEY = weekKey(CURRENT_MONTH_IDX, CURRENT_WEEK_OF_MONTH);
+export const _NOW = new Date();
+export const TODAY = { year: _NOW.getFullYear(), month: _NOW.getMonth() + 1, day: _NOW.getDate() };
+export const CURRENT_MONTH_IDX = dateToMonthIdx(_NOW);
+export const CURRENT_WEEK_OF_MONTH = dateToWeekOfMonth(_NOW);
+export const CURRENT_WEEK_KEY = weekKey(CURRENT_MONTH_IDX, CURRENT_WEEK_OF_MONTH);
 
-const TIER = {1:"Sprint",2:"Core",3:"Ongoing",4:"Project"};
-function tierOf(id){return [7,2].includes(id)?1:[1,9,6].includes(id)?2:[3,5].includes(id)?3:4;}
+export const TIER = {1:"Sprint",2:"Core",3:"Ongoing",4:"Project"};
+export function tierOf(id){return [7,2].includes(id)?1:[1,9,6].includes(id)?2:[3,5].includes(id)?3:4;}
 
 // ── READING PROGRESS ──
 // Each book: total pages, current page, target end (month, week), priority chapters
-const BOOK_PROGRESS = {
+export const BOOK_PROGRESS = {
   "memory-craft": {
     title: "Memory Craft", author: "Lynne Kelly",
     totalPages: 288, currentPage: 79,
@@ -160,7 +161,7 @@ const BOOK_PROGRESS = {
 };
 
 // ── SYNTOPIC CLUSTERS ──
-const SYNTOPIC_CLUSTERS = {
+export const SYNTOPIC_CLUSTERS = {
   2: [ // Drug Dev clusters
     {
       title: "Cluster 1 — Trial Architecture & Regulatory Strategy",
@@ -211,7 +212,7 @@ const SYNTOPIC_CLUSTERS = {
 };
 
 // ── TOPICS ──
-const T = [
+export const T = [
   {id:7, short:"Memory", title:"Memory-Maxxing", color:"var(--t7)", bg:"var(--t7bg)",
    scope:"Narrow / Technique-based skill acquisition.",
    tf:"May–Jun 2026", burn:"Short burn — 4 weeks",

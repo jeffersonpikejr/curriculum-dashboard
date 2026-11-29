@@ -1,9 +1,12 @@
 {
   "name": "curriculum-dashboard",
   "private": true,
-  "description": "Personal Learning Curriculum dashboard. Static site, zero dependencies.",
+  "description": "Personal Learning Curriculum: a daily card deck. Static site, no build step, one vendored library.",
   "scripts": {
     "test": "node --test tests/*.test.js",
-    "test:todo": "node --test tests/todo/*.js"
+    "test:todo": "node --test tests/todo/*.js",
+    "stamp": "node tools/stamp.mjs",
+    "stamp:check": "node tools/stamp.mjs --check",
+    "serve": "python3 -m http.server 8642"
   }
 }

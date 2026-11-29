@@ -4,11 +4,13 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('fs'), path = require('path');
-const { load, REPO } = require('./harness');
-const { lapsedReader } = require('./fixtures');
+const { load, REPO, moduleOrder } = require('./harness');
+const { lapsedReader } = require('./fixtures/builders');
 
-const APP = fs.readFileSync(path.join(REPO, 'app.js'), 'utf8');
-const CSS = fs.readFileSync(path.join(REPO, 'styles.css'), 'utf8');
+// v31: app.js became the modules under js/ and styles.css became css/*.css.
+// "The source" is every app module, as the harness flattens them.
+const APP = moduleOrder().order.filter(f => f.startsWith('js/')).map(f => fs.readFileSync(path.join(REPO, f), 'utf8')).join('\n');
+const CSS = ['css/legacy.css', 'css/app.css'].map(f => fs.readFileSync(path.join(REPO, f), 'utf8')).join('\n');
 
 // The harness never runs bind() handlers, so a leftover reference inside an
 // event handler would pass every behavioral test. Removed features are

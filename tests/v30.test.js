@@ -1,12 +1,12 @@
-// v30 This Week as swipe cards. The engine (getReadingQueue, getTodayCards,
-// completeCard, deferCard, undoCardAction) is driven directly; gestures only
-// call those functions, so no test needs pointer events. All state here is
-// synthetic.
+// v30 homework cards. The engine (getReadingQueue, getTodayCards,
+// completeCard, deferCard, undoCardAction) is driven directly; since v31 the
+// deck that shows these cards is the landing screen (tests/deck.test.js).
+// All state here is synthetic.
 'use strict';
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const { load } = require('./harness');
-const { defaults, lapsedReader, noon } = require('./fixtures');
+const { defaults, lapsedReader, noon } = require('./fixtures/builders');
 
 const SEP = '2026-09-23T12:00:00'; // week 4-W4: no deliverables this week
 const MAY = '2026-05-20T12:00:00'; // week 0-W3: four deliverables, six active books
@@ -264,315 +264,45 @@ test('cardDefers: an expired entry with no recent defers is pruned on the next w
   assert.deepEqual(h.json('P.cardDefers'), {});
 });
 
-// ── Step 2: deck UI ──
+// ── Step 2: what v31 kept of the deck on This Week ──
+// The deck itself moved to the landing screen in v31 (js/ui/deck.js; its
+// behavior is covered in tests/deck.test.js). This Week keeps the two notes
+// that sat under it: the Right-size line and the nothing-in-play prompt.
 
-// Capture both toast kinds; fire the action toast's button with undo().
-function toasts(h) {
-  h.run(`var __toasts = [], __undo = null;
-    toast = function (m) { __toasts.push(m); };
-    actionToast = function (m, label, fn) { __toasts.push(m + ' · ' + label); __undo = fn; };`);
-  return { list: () => h.json('__toasts'), undo: () => h.run('__undo()') };
-}
-// Make the Stopped at field hold a value, as the rendered input would.
-const stopField = (h, value) => { h.ctx.document.getElementById = id => ({ value: id === 'card-stopped' ? value : '', dataset: {}, style: {}, innerHTML: '', addEventListener() {}, focus() {}, classList: { add() {}, remove() {}, toggle() {} } }); };
-
-test('deck: the top reading card shows title, today\'s slice, the Stopped at field, the weekly line and real buttons', () => {
-  const h = load({ now: SEP, state: lapsedReader() });
-  const html = h.run('renderDeck()');
-  const c = h.json('getTodayCards()')[0];
-  assert.match(html, /<div class="deck-head">Today · 1 of 2<\/div>/);
-  assert.ok(html.includes(`id="card-top" data-card-id="${c.id}"`));
-  assert.ok(html.includes(`<div class="card-title suggestion-title">${c.title}</div>`));
-  assert.ok(html.includes(`Today ~${c.slice} pp → stop at p.${c.stopAt}`));
-  assert.match(html, new RegExp(`<input type="number" inputmode="numeric"[^>]*id="card-stopped" value="${c.stopAt}"`));
-  assert.ok(html.includes(`<div class="card-lines">This week 0 of ~${c.aim} pp · pace not measured yet</div>`));
-  assert.match(html, /<button class="btn card-btn" data-card-action="later">← Later<\/button>/);
-  assert.match(html, /<button class="btn btn-primary card-btn" data-card-action="done">✓ Done<\/button>/);
-  assert.ok(html.includes(`data-modal="edit-book" data-book="${c.key}"`), 'the ⋯ button opens the existing edit modal');
-  assert.equal((html.match(/card-peek-\d/g) || []).length, 1, 'one card peeks behind a deck of two');
-  assert.equal((html.match(/id="card-stopped"/g) || []).length, 1, 'only the top card has the field');
-  assert.ok(!h.run('renderThisWeek()').includes('Read Now'), 'the old Read Now card is gone');
-});
-
-test('deck: at most two cards peek, and a practice card has no page field and no edit button', () => {
-  const h = load({ now: MAY, state: defaults() });
-  let html = h.run('renderDeck()');
-  assert.match(html, /Today · 1 of 6/);
-  assert.equal((html.match(/card-peek-\d/g) || []).length, 2);
-  assert.match(html, /deck-depth-3/);
-  h.run("getTodayCards().filter(c => c.kind === 'read').forEach(c => deferCard(c.id))");
-  html = h.run('renderDeck()');
-  assert.match(html, /Today · 1 of 4/);
-  assert.ok(html.includes('data-card-id="del:7-A-0-W3"'));
-  assert.ok(html.includes('Practice · Memory · Method of Loci'));
-  assert.ok(html.includes('<div class="card-title suggestion-title">Third palace, timed retrieval benchmarks</div>'));
-  assert.ok(html.includes('<div>Speed + accuracy drills</div>'));
-  assert.ok(!html.includes('card-stopped') && !html.includes('data-modal="edit-book"'));
-});
-
-test('deck: the behind banner stays above the deck, and the deck above the shelf and the stats', () => {
+test('This Week: the behind banner stays above the play note, the shelf and the stats', () => {
   const html = load({ now: SEP, state: lapsedReader() }).run('renderThisWeek()');
   const at = s => { const i = html.indexOf(s); assert.ok(i >= 0, `missing ${s}`); return i; };
-  assert.ok(at('rebalance-banner') < at('id="deck"'));
-  assert.ok(at('id="deck"') < at('id="shelf-details"'));
-  assert.ok(at('id="deck"') < at('stats-strip'));
+  assert.ok(at('rebalance-banner') < at('class="deck-more"'));
+  assert.ok(at('class="deck-more"') < at('id="shelf-details"'));
+  assert.ok(at('class="deck-more"') < at('stats-strip'));
+  assert.ok(!html.includes('id="deck"') && !html.includes('card-top'), 'the v30 deck is no longer drawn on This Week');
 });
 
-test('deck: more than 2 active books adds the Right-size line; 2 or fewer does not', () => {
+test('This Week: more than 2 active books adds the Right-size line; 2 or fewer does not', () => {
   const h = load({ now: SEP, state: lapsedReader() }); // 4 active
-  assert.match(h.run('renderDeck()'), /2 more books in play · <button class="deck-link" data-shelf-open>Right-size<\/button>/);
+  assert.match(h.run('renderPlayNote()'), /2 more books in play · <button class="deck-link" data-shelf-open>Right-size<\/button>/);
   h.run("shelveBooks(['fda-adaptive'])");
-  assert.match(h.run('renderDeck()'), /1 more book in play ·/);
+  assert.match(h.run('renderPlayNote()'), /1 more book in play ·/);
   h.run("shelveBooks(['memory-craft'])");
-  assert.ok(!h.run('renderDeck()').includes('in play ·'));
+  assert.ok(!h.run('renderPlayNote()').includes('in play ·'));
 });
 
-test('deck: viewing another date shows the note in place of the cards', () => {
+test('This Week: viewing another date says so; nothing in play keeps its copy', () => {
   const h = load({ now: SEP, state: lapsedReader() });
-  for (const d of ['2026-09-20', '2026-09-25']) {
-    h.run(`S.viewDate = ${JSON.stringify(d)}`);
-    const html = h.run('renderDeck()');
-    assert.ok(html.includes('Cards follow today. Use + Log Session to backdate.'), d);
-    assert.ok(!html.includes('card-top') && !html.includes('data-card-action'), d);
-    h.run("commitCard('done'); commitCard('later')");
-  }
-  assert.equal(h.run('P.sessions.length'), lapsedReader().sessions.length, 'no card action runs off today');
-  assert.deepEqual(h.json('P.cardDefers'), {});
-  h.run('S.viewDate = null');
-  assert.ok(h.run('renderDeck()').includes('card-top'));
-});
-
-test('deck: empty states - nothing in play keeps its copy; a cleared deck says done for today', () => {
-  const h = load({ now: SEP, state: lapsedReader() });
-  h.run("getTodayCards().forEach(c => deferCard(c.id))");
-  let html = h.run('renderDeck()');
-  assert.ok(html.includes('Done for today. 2 moved to tomorrow.'));
-  assert.ok(!html.includes('card-top') && !html.includes('Nothing in play'));
-  const logged = load({ now: SEP, state: lapsedReader() });
-  logged.run("getTodayCards().forEach(c => completeCard(c.id))");
-  html = logged.run('renderDeck()');
-  assert.ok(html.includes('Done for today.') && !html.includes('moved to tomorrow'));
+  assert.ok(!h.run('renderPlayNote()').includes('Viewing another day'));
+  h.run("S.viewDate = '2026-09-20'");
+  assert.ok(h.run('renderPlayNote()').includes('Viewing another day'));
   const none = load({ now: SEP, state: lapsedReader() });
   none.run('shelveBooks(getShelfLists().inPlan)');
-  html = none.run('renderDeck()');
+  const html = none.run('renderPlayNote()');
   assert.ok(html.includes('Nothing in play this week') && html.includes('Pick your next book'));
-  assert.ok(!html.includes('card-top') && !html.includes('Done for today'));
-  const practiceOnly = load({ now: MAY, state: defaults() });
-  practiceOnly.run('shelveBooks(getShelfLists().inPlan)');
-  html = practiceOnly.run('renderDeck()');
-  assert.ok(html.includes('data-card-id="del:7-A-0-W3"') && html.includes('Nothing in play this week'), 'practice cards still show with no book in play');
 });
 
-test('deck: titles and deliverable text are escaped', () => {
-  const h = load({ now: MAY, state: defaults() });
-  h.run("T[0].subs[0].weeks.find(w => w.wk === CURRENT_WEEK_KEY).del = '<img src=x> & co'");
-  h.run("getTodayCards().filter(c => c.kind === 'read').forEach(c => deferCard(c.id))");
-  const html = h.run('renderDeck()');
-  assert.ok(html.includes('&lt;img src=x&gt; &amp; co') && !html.includes('<img src=x>'));
-});
-
-test('Done button: logs to the Stopped at field, renders once and offers Undo; Undo puts the card back', () => {
+test('render smoke: This Week on today, on another date, and emptied, logs no console.error', () => {
   const h = load({ now: SEP, state: lapsedReader() });
-  const t = toasts(h);
-  h.run('var __renders = 0, __render = render; render = function () { __renders++; return __render(); };');
-  const top = h.json('getTodayCards()')[0];
-  stopField(h, String(top.current + 9));
-  h.run("commitCard('done')");
-  assert.equal(h.run('P.sessions[P.sessions.length - 1].pagesRead'), 9);
-  assert.equal(h.run('__renders'), 1);
-  assert.deepEqual(t.list(), [`Logged 9 pp of ${top.title} · Undo`]);
-  assert.notEqual(h.json('getTodayCards()')[0].id, top.id);
-  t.undo();
-  assert.equal(h.run(`getCurrentPage(${JSON.stringify(top.key)})`), top.current);
-  assert.equal(h.json('getTodayCards()')[0].id, top.id);
-  assert.deepEqual(t.list().slice(1), ['Undone']);
-  assert.equal(h.run('__renders'), 2);
-});
-
-test('Done button: a page at or below the current one toasts, logs nothing and does not render', () => {
-  const h = load({ now: SEP, state: lapsedReader() });
-  const t = toasts(h);
-  h.run('var __renders = 0, __render = render; render = function () { __renders++; return __render(); };');
-  const top = h.json('getTodayCards()')[0];
-  for (const v of [String(top.current), '']) {
-    stopField(h, v);
-    h.run("commitCard('done')");
-  }
-  assert.deepEqual(t.list(), ['Set the page you stopped at', 'Set the page you stopped at']);
-  assert.equal(h.run('P.sessions.length'), lapsedReader().sessions.length);
-  assert.equal(h.run('__renders'), 0);
-});
-
-test('Later and practice Done: their toasts offer Undo', () => {
-  const h = load({ now: MAY, state: defaults() });
-  const t = toasts(h);
-  h.run("commitCard('later'); commitCard('later'); commitCard('done')");
-  assert.deepEqual(t.list(), ['Moved to tomorrow · Undo', 'Moved to tomorrow · Undo', 'Marked done · Undo']);
-  assert.equal(h.run("P.deliverablesDone['7-A-0-W3']"), true);
-  t.undo();
-  assert.deepEqual(h.json('P.deliverablesDone'), {});
-  assert.equal(Object.keys(h.json('P.cardDefers')).length, 2, 'undo is one deep: the defers stay');
-});
-
-test('render smoke: This Week with a deck, on another date, and emptied, logs no console.error', () => {
-  for (const [now, state] of [[SEP, lapsedReader()], [MAY, defaults()]]) {
-    const h = load({ now, state });
-    h.run("render(); S.viewDate = '2026-05-01'; render(); S.viewDate = null; getTodayCards().forEach(c => deferCard(c.id)); render();");
-    h.run("actionToast('x', 'Undo', function () {}); toast('y')");
-    assert.deepEqual(h.errors, []);
-  }
-});
-
-// ── Step 3: gestures and keys ──
-
-test('swipe outcome: commits past max(80px, 30% of the width) or on a fast flick, else springs back', () => {
-  const h = load();
-  const o = (dx, w, ms) => h.run(`cardSwipeOutcome(${dx}, ${w}, ${ms})`);
-  assert.equal(o(81, 200, 600), 'done');
-  assert.equal(o(-81, 200, 600), 'later');
-  assert.equal(o(80, 200, 600), null, '80px is the floor, not past it');
-  assert.equal(o(100, 400, 600), null, '30% of 400 is 120');
-  assert.equal(o(121, 400, 600), 'done');
-  assert.equal(o(-45, 400, 60), 'later', 'a fast flick commits early');
-  assert.equal(o(20, 400, 10), null, 'a twitch is not a flick');
-  assert.equal(o(0, 400, 300), null);
-});
-
-// A stand-in for the rendered top card: records listeners and inline styles.
-function fakeCard(h, id, stopValue) {
-  const listeners = {}, classes = new Set();
-  const el = {
-    dataset: { cardId: id }, style: {}, offsetWidth: 300, captured: 0,
-    addEventListener(type, fn) { listeners[type] = fn; },
-    setPointerCapture() { el.captured++; },
-    querySelector: () => ({ style: {} }),
-    classList: { add: c => classes.add(c), remove: c => classes.delete(c), contains: c => classes.has(c) },
-  };
-  const stop = { value: stopValue, dataset: {}, style: {} };
-  const other = () => ({ value: '', innerHTML: '', dataset: {}, style: {}, addEventListener() {}, focus() {}, classList: { add() {}, remove() {}, toggle() {} } });
-  h.ctx.document.getElementById = i => (i === 'card-top' ? el : i === 'card-stopped' ? stop : other());
-  h.run("bindCardSwipe(document.getElementById('card-top'))");
-  const ev = (type, x, y, on) => listeners[type]({ pointerId: 1, pointerType: 'touch', button: 0, clientX: x, clientY: y, target: { closest: () => (on ? {} : null) } });
-  return { el, classes, drag(dx, dy = 0, on = false) { ev('pointerdown', 100, 100, on); ev('pointermove', 100 + dx / 2, 100 + dy / 2, on); ev('pointermove', 100 + dx, 100 + dy, on); }, up: () => ev('pointerup', 0, 0), cancel: () => ev('pointercancel', 0, 0) };
-}
-
-test('swipe right past the threshold runs Done; swipe left runs Later; no render happens mid-drag', () => {
-  const h = load({ now: SEP, state: lapsedReader() });
-  const t = toasts(h);
-  const top = h.json('getTodayCards()')[0];
-  let c = fakeCard(h, top.id, String(top.current + 7));
-  h.run('var __renders = 0, __render = render; render = function () { __renders++; return __render(); };');
-  c.drag(150);
-  assert.match(c.el.style.transform, /^translateX\(150px\) rotate\(/);
-  assert.ok(c.classes.has('dragging') && c.el.captured === 1);
-  assert.equal(h.run('__renders'), 0);
-  assert.equal(h.run('P.sessions.length'), lapsedReader().sessions.length, 'nothing is written before release');
-  c.up();
-  assert.equal(h.run('P.sessions[P.sessions.length - 1].pagesRead'), 7);
-  assert.equal(h.run('__renders'), 1);
-  const next = h.json('getTodayCards()')[0];
-  c = fakeCard(h, next.id, '');
-  c.drag(-150);
-  c.up();
-  assert.ok(h.json('P.cardDefers')[next.id]);
-  assert.deepEqual(t.list(), [`Logged 7 pp of ${top.title} · Undo`, 'Moved to tomorrow · Undo']);
-});
-
-test('swipe: a short drag springs back, a vertical drag is left to the scroller, a cancel commits nothing', () => {
-  const h = load({ now: SEP, state: lapsedReader() });
-  const before = h.storage.curriculum_v4_state;
-  const top = h.json('getTodayCards()')[0];
-  const c = fakeCard(h, top.id, String(top.stopAt));
-  // The harness clock is fixed, so move it: a 40px drag released in 0 ms would be a flick.
-  let clock = new Date(SEP).getTime();
-  const slow = () => h.setNow(clock += 700);
-  c.drag(40); slow(); c.up();
-  assert.equal(c.el.style.transform, '');
-  assert.ok(!c.classes.has('dragging'));
-  c.drag(10, 200); slow(); c.up();
-  assert.equal(c.el.style.transform, '', 'a vertical move never moves the card');
-  assert.equal(c.el.captured, 1, 'and never captures the pointer');
-  c.drag(200); c.cancel();
-  assert.equal(c.el.style.transform, '');
-  c.drag(200, 0, true); c.up();
-  assert.equal(h.storage.curriculum_v4_state, before, 'a drag that starts on a control is ignored');
-  assert.equal(h.run('P.sessions.length'), lapsedReader().sessions.length);
-});
-
-test('swipe right with no usable page snaps the card back and toasts', () => {
-  const h = load({ now: SEP, state: lapsedReader() });
-  const t = toasts(h);
-  const top = h.json('getTodayCards()')[0];
-  const c = fakeCard(h, top.id, String(top.current));
-  c.drag(200); c.up();
-  assert.equal(c.el.style.transform, '');
-  assert.deepEqual(t.list(), ['Set the page you stopped at']);
-  assert.equal(h.run('P.sessions.length'), lapsedReader().sessions.length);
-});
-
-test('swipe commit: the card flies off for about 180 ms, then the action runs once; reduced motion skips it', () => {
-  const h = load({ now: SEP, state: lapsedReader() });
-  toasts(h);
-  const timers = [];
-  h.ctx.setTimeout = (fn, ms) => { timers.push({ fn, ms }); return 1; };
-  h.ctx.window.matchMedia = () => ({ matches: false });
-  const top = h.json('getTodayCards()')[0];
-  const c = fakeCard(h, top.id, String(top.current + 4));
-  c.drag(200); c.up();
-  assert.ok(c.classes.has('card-leaving'));
-  assert.match(c.el.style.transform, /^translateX\(130%\)/);
-  assert.equal(h.run('P.sessions.length'), lapsedReader().sessions.length, 'not yet');
-  h.run("commitCard('done'); commitCard('later')");
-  assert.equal(timers.length, 1, 'a second commit during the animation is ignored');
-  assert.equal(timers[0].ms, 180);
-  timers[0].fn();
-  assert.equal(h.run('P.sessions[P.sessions.length - 1].pagesRead'), 4);
-
-  const r = load({ now: SEP, state: lapsedReader() });
-  toasts(r);
-  r.ctx.window.matchMedia = () => ({ matches: true });
-  const rc = fakeCard(r, top.id, String(top.current + 4));
-  rc.drag(-200); rc.up();
-  assert.ok(r.json('P.cardDefers')[top.id], 'reduced motion: the action runs at once');
-  assert.ok(!rc.classes.has('card-leaving'));
-});
-
-test('keys: right arrow = Done, left arrow = Later, Z = Undo, Enter in Stopped at = Done', () => {
-  const h = load({ now: SEP, state: lapsedReader() });
-  const t = toasts(h);
-  h.run(`var __key = function (key, target, mods) {
-    var e = Object.assign({ key: key, target: target || { tagName: 'BODY' }, prevented: 0, preventDefault: function () { e.prevented++; } }, mods || {});
-    onCardKeydown(e); return e.prevented; };`);
-  const [a, b] = h.json('getTodayCards()');
-  assert.equal(h.run("__key('z')"), 0, 'nothing to undo: Z is left alone');
-  assert.equal(h.run("__key('ArrowLeft')"), 1);
-  assert.ok(h.json('P.cardDefers')[a.id]);
-  h.run("__key('Z')");
-  assert.deepEqual(h.json('P.cardDefers'), {});
-  stopField(h, String(a.stopAt)); // the rendered field holds the prefill
-  h.run("__key('ArrowRight')");
-  assert.equal(h.run(`getCurrentPage(${JSON.stringify(a.key)})`), a.stopAt, 'the prefilled slice is logged');
-  stopField(h, String(b.current + 12));
-  assert.equal(h.run("__key('Enter', { tagName: 'INPUT', id: 'card-stopped' })"), 1);
-  assert.equal(h.run(`getCurrentPage(${JSON.stringify(b.key)})`), b.current + 12);
-  assert.deepEqual(t.list(), ['Moved to tomorrow · Undo', 'Undone', `Logged ${a.slice} pp of ${a.title} · Undo`, `Logged 12 pp of ${b.title} · Undo`]);
-});
-
-test('keys: ignored in a field, with a modal open, off This Week, with a modifier, and off today', () => {
-  const h = load({ now: SEP, state: lapsedReader() });
-  toasts(h);
-  h.run(`var __key = function (key, target, mods) {
-    onCardKeydown(Object.assign({ key: key, target: target || { tagName: 'BODY' }, preventDefault: function () {} }, mods || {})); };`);
-  const before = h.storage.curriculum_v4_state;
-  for (const tag of ['INPUT', 'SELECT', 'TEXTAREA']) h.run(`__key('ArrowRight', { tagName: '${tag}' }); __key('ArrowLeft', { tagName: '${tag}' }); __key('Enter', { tagName: '${tag}', id: 'session-pages' })`);
-  h.run("__key('ArrowRight', { tagName: 'DIV', isContentEditable: true })");
-  h.run("__key('ArrowRight', null, { ctrlKey: true }); __key('ArrowLeft', null, { metaKey: true }); __key('ArrowLeft', null, { altKey: true })");
-  h.run("openModal('data', {}); __key('ArrowRight'); __key('ArrowLeft'); closeModal()");
-  h.run("S.tab = 'timeline'; __key('ArrowRight'); __key('ArrowLeft'); S.tab = 'this-week'");
-  h.run("S.viewDate = '2026-09-20'; __key('ArrowRight'); __key('ArrowLeft'); S.viewDate = null");
-  h.run("__key('Enter'); __key('a'); __key('ArrowUp')");
-  assert.equal(h.storage.curriculum_v4_state, before);
-  assert.equal(h.run('P.sessions.length'), lapsedReader().sessions.length);
+  h.run("S.tab = 'this-week'; render(); S.viewDate = '2026-09-20'; render(); S.viewDate = null");
+  h.run("getTodayCards().forEach(c => deferCard(c.id)); render()");
+  assert.deepEqual(h.errors, []);
 });
 
 test('a tab reopened on a new local day re-renders once; the same day, a hidden tab or an open modal does not', () => {
@@ -595,9 +325,9 @@ test('a tab reopened on a new local day re-renders once; the same day, a hidden 
 
 const sectionTag = (html, key) => (new RegExp(`<details class="tw-section" data-section="${key}"[^>]*>`).exec(html) || [''])[0];
 
-test('This Week order: banner, deck, more-books line, stats, Now & Shelf, then the three sections', () => {
+test('This Week order: banner, more-books line, stats, Now & Shelf, then the three sections', () => {
   const html = load({ now: SEP, state: lapsedReader() }).run('renderThisWeek()');
-  const marks = ['rebalance-banner', 'id="deck"', 'class="deck-more"', 'stats-strip', 'id="shelf-details"', 'data-section="books"', 'data-section="streak"', 'data-section="clusters"'];
+  const marks = ['rebalance-banner', 'class="deck-more"', 'stats-strip', 'id="shelf-details"', 'data-section="books"', 'data-section="streak"', 'data-section="clusters"'];
   const pos = marks.map(m => html.indexOf(m));
   assert.ok(pos.every(p => p >= 0), `missing: ${marks.filter((m, i) => pos[i] < 0)}`);
   assert.deepEqual([...pos].sort((a, b) => a - b), pos);

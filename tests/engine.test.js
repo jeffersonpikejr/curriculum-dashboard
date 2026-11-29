@@ -4,8 +4,8 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('fs'), path = require('path');
-const { load, REPO } = require('./harness');
-const { defaults, lapsedReader } = require('./fixtures');
+const { load, REPO, moduleOrder } = require('./harness');
+const { defaults, lapsedReader } = require('./fixtures/builders');
 
 const DATES = ['2026-05-01T09:00', '2026-07-04T12:00', '2026-09-23T12:00', '2026-12-31T23:30', '2027-03-15T12:00', '2027-06-28T12:00'];
 const CAPS = [10, 25, 48, 80, 120, 200, 400];
@@ -64,7 +64,8 @@ test('malformed synced state never bricks render()', () => {
 
 test('encoding: sources are clean UTF-8 with no CP1252 mojibake', () => {
   const re = /[ÂÃâÅ][\u0080-¿€‚ƒ„…†‡ˆ‰Š‹ŒŽ‘’“”•–—˜™š›œžŸ]/;
-  for (const f of ['app.js', 'data.js', 'styles.css', 'index.html']) {
+  const files = ['index.html', 'sw.js', 'css/app.css', 'css/legacy.css', ...moduleOrder().order.filter(f => f.startsWith('js/'))];
+  for (const f of files) {
     const t = fs.readFileSync(path.join(REPO, f), 'utf8');
     assert.ok(!re.test(t) && !t.includes('�'), `${f} contains mojibake`);
   }

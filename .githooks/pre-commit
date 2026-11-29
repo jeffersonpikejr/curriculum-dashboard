@@ -1,10 +1,12 @@
 #!/bin/sh
-# Pre-commit gate: both sources must parse and the test suite must pass.
+# Pre-commit gate: every module must parse, the asset stamps in index.html
+# and sw.js must match the files, and the test suite must pass.
 # Enable once per clone:  git config core.hooksPath .githooks
 # A failure blocks the commit. Never append `|| true` here.
 set -eu
 # GUI git clients may not inherit a shell PATH that includes Homebrew's node.
 export PATH="/opt/homebrew/bin:/usr/local/bin:$PATH"
-node --check app.js
-node --check data.js
+for f in $(find js tools -name '*.js' -o -name '*.mjs'); do node --check "$f"; done
+node --check sw.js
+node tools/stamp.mjs --check
 node --test --test-reporter=dot tests/*.test.js

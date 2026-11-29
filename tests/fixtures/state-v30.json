@@ -1,0 +1,341 @@
+{
+  "bookProgress": {
+    "memory-craft": 288,
+    "fda-adaptive": 30,
+    "make-it-stick": 142,
+    "friedman": 46,
+    "outlive-cardio": 80,
+    "story-mckee": 210,
+    "mearsheimer": 118,
+    "bogdan-villiger": 64,
+    "salt-fat-acid-heat": 120
+  },
+  "bookStartOverrides": {
+    "bogdan-villiger": "6-W1",
+    "raps-guidance": "7-W1",
+    "friedman": "5-W3"
+  },
+  "bookEndOverrides": {
+    "bogdan-villiger": "8-W4",
+    "raps-guidance": "8-W2",
+    "friedman": "7-W2",
+    "story-mckee": "7-W4",
+    "mearsheimer": "9-W4",
+    "make-it-stick": "7-W1"
+  },
+  "bookCompleted": {
+    "memory-craft": true,
+    "fda-adaptive": true,
+    "outlive-cardio": true
+  },
+  "bookShelved": {
+    "food-lab": true,
+    "salt-fat-acid-heat": true
+  },
+  "cardDefers": {
+    "read:mearsheimer": {
+      "until": "2026-11-27",
+      "at": [
+        1795694400000
+      ]
+    },
+    "del:4-C-6-W4": {
+      "until": "2026-11-29",
+      "at": [
+        1795867200000
+      ]
+    }
+  },
+  "pageBeforeDone": {
+    "fda-adaptive": 22
+  },
+  "deliverablesDone": {
+    "7-A-0-W1": true,
+    "7-A-0-W2": true,
+    "7-A-0-W3": true,
+    "7-B-0-W1": true,
+    "7-B-0-W3": false,
+    "2-A-0-W1": true,
+    "2-A-0-W4": true,
+    "3-A-0-W3": true,
+    "6-A-1-W1": true,
+    "5-B-3-W1": true
+  },
+  "sessions": [
+    {
+      "ts": 1778587200000,
+      "bookKey": "memory-craft",
+      "pagesRead": 30,
+      "durationMin": 45,
+      "notes": ""
+    },
+    {
+      "ts": 1778760000000,
+      "bookKey": "fda-adaptive",
+      "pagesRead": 10,
+      "durationMin": 25,
+      "notes": ""
+    },
+    {
+      "ts": 1779192000000,
+      "bookKey": "memory-craft",
+      "pagesRead": 40,
+      "durationMin": 60,
+      "notes": "Palace two holds 50 items"
+    },
+    {
+      "ts": 1779883200000,
+      "bookKey": "make-it-stick",
+      "pagesRead": 25,
+      "durationMin": 35,
+      "notes": ""
+    },
+    {
+      "ts": 1780488000000,
+      "bookKey": "outlive-cardio",
+      "pagesRead": 45,
+      "durationMin": 50,
+      "notes": ""
+    },
+    {
+      "ts": 1781006400000,
+      "bookKey": "outlive-cardio",
+      "pagesRead": 35,
+      "durationMin": 40,
+      "notes": ""
+    },
+    {
+      "ts": 1782129600000,
+      "bookKey": "make-it-stick",
+      "pagesRead": 25,
+      "durationMin": 0,
+      "notes": ""
+    },
+    {
+      "ts": 1782820800000,
+      "bookKey": "story-mckee",
+      "pagesRead": 40,
+      "durationMin": 55,
+      "notes": ""
+    },
+    {
+      "ts": 1783339200000,
+      "bookKey": "memory-craft",
+      "pagesRead": 60,
+      "durationMin": 80,
+      "notes": ""
+    },
+    {
+      "ts": 1784635200000,
+      "bookKey": "memory-craft",
+      "pagesRead": 79,
+      "durationMin": 90,
+      "notes": "Finished"
+    },
+    {
+      "ts": 1785844800000,
+      "bookKey": "mearsheimer",
+      "pagesRead": 48,
+      "durationMin": 70,
+      "notes": ""
+    },
+    {
+      "ts": 1787054400000,
+      "bookKey": "story-mckee",
+      "pagesRead": 70,
+      "durationMin": 95,
+      "notes": ""
+    },
+    {
+      "ts": 1788350400000,
+      "bookKey": "make-it-stick",
+      "pagesRead": 42,
+      "durationMin": 0,
+      "notes": ""
+    },
+    {
+      "ts": 1789473600000,
+      "bookKey": "mearsheimer",
+      "pagesRead": 40,
+      "durationMin": 55,
+      "notes": ""
+    },
+    {
+      "ts": 1790683200000,
+      "bookKey": "story-mckee",
+      "pagesRead": 60,
+      "durationMin": 0,
+      "notes": ""
+    },
+    {
+      "ts": 1791892800000,
+      "bookKey": "friedman",
+      "pagesRead": 18,
+      "durationMin": 30,
+      "notes": "ch.1"
+    },
+    {
+      "ts": 1792497600000,
+      "bookKey": "bogdan-villiger",
+      "pagesRead": 24,
+      "durationMin": 40,
+      "notes": ""
+    },
+    {
+      "ts": 1793102400000,
+      "bookKey": "",
+      "pagesRead": 0,
+      "durationMin": 30,
+      "notes": "Expert call prep, no pages"
+    },
+    {
+      "ts": 1793707200000,
+      "bookKey": "friedman",
+      "pagesRead": 18,
+      "durationMin": 30,
+      "notes": ""
+    },
+    {
+      "ts": 1794312000000,
+      "bookKey": "bogdan-villiger",
+      "pagesRead": 22,
+      "durationMin": 35,
+      "notes": ""
+    },
+    {
+      "ts": 1794484800000,
+      "bookKey": "make-it-stick",
+      "pagesRead": 30,
+      "durationMin": 0,
+      "notes": ""
+    },
+    {
+      "ts": 1794916800000,
+      "bookKey": "story-mckee",
+      "pagesRead": 40,
+      "durationMin": 0,
+      "notes": "",
+      "src": "card"
+    },
+    {
+      "ts": 1795089600000,
+      "bookKey": "mearsheimer",
+      "pagesRead": 30,
+      "durationMin": 0,
+      "notes": "",
+      "src": "card"
+    },
+    {
+      "ts": 1795262400000,
+      "bookKey": "friedman",
+      "pagesRead": 10,
+      "durationMin": 0,
+      "notes": "Page set in Edit"
+    },
+    {
+      "ts": 1795521600000,
+      "bookKey": "bogdan-villiger",
+      "pagesRead": 18,
+      "durationMin": 0,
+      "notes": "",
+      "src": "card"
+    },
+    {
+      "ts": 1795608000000,
+      "bookKey": "make-it-stick",
+      "pagesRead": 20,
+      "durationMin": 0,
+      "notes": "",
+      "src": "card"
+    },
+    {
+      "ts": 1795780800000,
+      "bookKey": "bogdan-villiger",
+      "pagesRead": 12,
+      "durationMin": 0,
+      "notes": "",
+      "src": "card"
+    },
+    {
+      "ts": 1795867200000,
+      "bookKey": "make-it-stick",
+      "pagesRead": 0,
+      "durationMin": 20,
+      "notes": "Reviewed notes"
+    }
+  ],
+  "leverageLog": [
+    {
+      "ts": 1779278400000,
+      "text": "Front-load infrastructure: memory first."
+    }
+  ],
+  "scheduleLog": [
+    {
+      "ts": 1793534400000,
+      "bookKey": "bogdan-villiger",
+      "field": "endWeek",
+      "from": "4-W4",
+      "to": "8-W4",
+      "source": "autobalance"
+    },
+    {
+      "ts": 1793534400000,
+      "bookKey": "bogdan-villiger",
+      "field": "startWeek",
+      "from": "2-W3",
+      "to": "6-W1",
+      "source": "autobalance"
+    },
+    {
+      "ts": 1790251200000,
+      "bookKey": "food-lab",
+      "field": "shelf",
+      "from": "now",
+      "to": "shelf",
+      "source": "shelf"
+    },
+    {
+      "ts": 1780315200000,
+      "bookKey": "story-mckee",
+      "field": "endWeek",
+      "from": "3-W4",
+      "to": "7-W4"
+    }
+  ],
+  "customNotes": {
+    "friedman": "Priority chapters only; ch.8 skim"
+  },
+  "autobalance": {
+    "capacityMode": "manual",
+    "manualCapacity": 60,
+    "pinned": {
+      "mearsheimer": true
+    },
+    "dismissedUntilIdx": 28,
+    "lastRunTs": 1793534400000,
+    "lastRun": {
+      "ts": 1793534400000,
+      "capacity": 60,
+      "capacitySource": "manual",
+      "changes": [
+        {
+          "bookKey": "bogdan-villiger",
+          "fromStart": "2-W3",
+          "toStart": "6-W1",
+          "fromEnd": "4-W4",
+          "toEnd": "8-W4"
+        }
+      ]
+    }
+  },
+  "sync": {
+    "token": "not-a-real-token",
+    "gistId": "fixture0000000000000000000000000",
+    "lastPushAt": 1795867200000,
+    "lastPullAt": 1795176000000,
+    "lastError": null,
+    "status": "idle",
+    "lastKnownUpdatedAt": "2026-11-28T17:00:03Z"
+  }
+}

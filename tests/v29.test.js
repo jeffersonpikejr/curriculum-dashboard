@@ -6,7 +6,7 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const { load } = require('./harness');
-const { defaults, lapsedReader, noon } = require('./fixtures');
+const { defaults, lapsedReader, noon } = require('./fixtures/builders');
 
 function dom(h) {
   const els = {};
@@ -164,7 +164,7 @@ test('Edit: 50 -> 80 with the box ticked adds one 30 pp session that capacity an
   assert.equal(h.run("getCurrentPage('make-it-stick')"), 80, 'the pages are not added twice');
   assert.equal(h.json('getMeasuredCapacity()').value, 27, '0.9 x median(30, 30)');
   assert.equal(h.json('getPagesByDay(35)')['2026-09-10'], 30);
-  assert.deepEqual(d.toasts(), ['Updated · +30 pp logged']);
+  assert.deepEqual(d.toasts(), ['Updated · +30 pp logged · +60 XP'], 'v31: pages counted in Edit earn XP like any reading');
 });
 
 test('Edit: the session date follows the header date, clamped to today', () => {
@@ -198,7 +198,9 @@ test('Edit (ROADMAP 4.6): saving an unchanged page writes no bookProgress overri
 // ── Fix 3: Read Now names the book actually being read ──
 
 const title = (h, k) => h.run(`BOOK_PROGRESS[${JSON.stringify(k)}].title`);
-const cardTitle = html => (/suggestion-title">([^<]*)/.exec(html) || [])[1] || '';
+// v31: the Read Now card is a challenge card in the deck. Its title and its
+// lines come straight from getTodayCards(), which is what these assert on.
+const topCard = h => h.json('getTodayCards()[0] || null');
 
 test('Read Now: names the recently logged book, not the bigger overdue one', () => {
   const state = lapsedReader();
@@ -208,9 +210,9 @@ test('Read Now: names the recently logged book, not the bigger overdue one', () 
   const left = k => h.run(`BOOK_PROGRESS[${JSON.stringify(k)}].totalPages - getCurrentPage(${JSON.stringify(k)})`);
   assert.ok(overdue.some(k => left(k) > left('make-it-stick')), 'fixture: a bigger book is overdue');
   assert.equal(h.json('getReadNowSuggestion()').key, 'make-it-stick');
-  const html = h.run('renderThisWeek()');
-  assert.ok(cardTitle(html).includes(title(h, 'make-it-stick')));
-  assert.match(html, /This week 0 of ~\d+ pp/, 'the Sep 15 pages are older than 7 days');
+  const card = topCard(h);
+  assert.equal(card.title, title(h, 'make-it-stick'));
+  assert.match(card.lines.join(' · '), /This week 0 of ~\d+ pp/, 'the Sep 15 pages are older than 7 days');
 });
 
 test('Read Now: with nothing logged lately, the non-overdue book with the nearest end week wins', () => {
@@ -240,10 +242,10 @@ test('Read Now: a plan rate above the lane never reaches the card; an overdue bo
   h.run('shelveBooks(getActiveBookEntries().map(e => e[0]).filter(k => weekIdx(getEndWeek(k)) >= 20))');
   const s = h.json('getReadNowSuggestion()');
   assert.ok(s.overdue && s.planRate > 0);
-  const html = h.run('renderDeck()');
-  assert.ok(cardTitle(html).includes(title(h, s.key)));
-  assert.match(html, new RegExp(`This week ${s.logged} of ~${s.aim} pp · past target`));
-  assert.ok(!/Plan asks \d+ pp\/wk for this book/.test(html));
+  const card = topCard(h);
+  assert.equal(card.title, title(h, s.key));
+  assert.match(card.lines.join(' · '), new RegExp(`This week ${s.logged} of ~${s.aim} pp · past target`));
+  assert.ok(!/Plan asks \d+ pp\/wk for this book/.test(JSON.stringify(card)));
 });
 
 test('Read Now: the aim never exceeds one reading lane, and the card reports the week against it', () => {
@@ -266,22 +268,21 @@ test('Read Now: the aim never exceeds one reading lane, and the card reports the
     if (!s) { assert.equal(h.run('getActiveBookEntries().length'), 0, name); continue; }
     assert.ok(s.aim <= h.run('readingLanePace()'), `${name}: aim ${s.aim} above the lane`);
     assert.ok(s.aim <= s.planRate, `${name}: aim above the plan's rate`);
-    const html = h.run('renderThisWeek()');
-    assert.ok(cardTitle(html).includes(title(h, s.key)), name);
-    assert.ok(html.includes(`This week ${s.logged} of ~${s.aim} pp`), name);
-    assert.ok(!html.includes('pp short'), name);
+    const card = topCard(h);
+    assert.equal(card.title, title(h, s.key), name);
+    assert.ok(card.lines.join(' · ').includes(`This week ${s.logged} of ~${s.aim} pp`), name);
+    assert.ok(!JSON.stringify(card).includes('pp short'), name);
   }
   const h = load({ state: recent });
-  assert.match(h.run('renderThisWeek()'), /This week 200 of ~\d+ pp/);
+  assert.match(topCard(h).lines.join(' · '), /This week 200 of ~\d+ pp/);
 });
 
 test('Read Now: no card when nothing is active', () => {
   const h = load({ state: lapsedReader() });
   h.run('shelveBooks(getShelfLists().inPlan)');
   assert.equal(h.json('getReadNowSuggestion()'), null);
-  const html = h.run('renderThisWeek()');
-  assert.ok(!html.includes('data-card-id="read:') && !html.includes('suggestion-title'));
-  assert.ok(html.includes('Nothing in play this week'));
+  assert.deepEqual(h.json("getTodayCards().filter(c => c.kind === 'read')"), []);
+  assert.ok(h.run('renderThisWeek()').includes('Nothing in play this week'));
 });
 
 // ── Fix 4: Mark Done asks first, and Reopen gives the page back ──
@@ -364,15 +365,11 @@ test('Reopen ignores an out-of-range or non-numeric stashed page', () => {
 
 // ── Fix 5: named topic tabs, and reopen where I left off ──
 
+// v31: the topic tabs are chips in the menu sheet.
 const tabLabels = h => {
-  let html = '';
-  h.ctx.document.getElementById = () => ({
-    set innerHTML(v) { if (v.includes('class="tabs"')) html = v; }, get innerHTML() { return ''; },
-    addEventListener() {}, focus() {}, style: {}, dataset: {},
-  });
-  h.run('render()');
+  const html = h.run('menuHtml()');
   const out = {};
-  for (const m of html.matchAll(/data-tab="(t\d+)" title="([^"]*)"><span class="dot"[^>]*><\/span>([^<]*)</g)) out[m[1]] = { title: m[2], label: m[3] };
+  for (const m of html.matchAll(/data-tab="(t\d+)" data-go="t\d+" title="([^"]*)"[^>]*><span class="dot"[^>]*><\/span>([^<]*)</g)) out[m[1]] = { title: m[2], label: m[3] };
   return out;
 };
 

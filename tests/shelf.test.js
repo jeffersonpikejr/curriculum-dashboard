@@ -4,7 +4,7 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const { load } = require('./harness');
-const { defaults, lapsedReader, noon } = require('./fixtures');
+const { defaults, lapsedReader, noon } = require('./fixtures/builders');
 
 const NOW = '2026-09-23T12:00:00'; // curriculum week 4-W4, idx 20
 const log = h => h.json('P.scheduleLog');

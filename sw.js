@@ -37,7 +37,9 @@ async function sha256Prefix(buffer, length) {
 async function shell(request) {
   const cache = await caches.open(SHELL);
   const key = new URL('./', self.registration.scope).href;
-  const fromNetwork = fetch(request, { cache: 'no-cache' }).then(async res => {
+  // By URL, not by Request: a navigation Request cannot be re-issued with new
+  // options in every browser.
+  const fromNetwork = fetch(request.url, { cache: 'no-cache', credentials: 'same-origin' }).then(async res => {
     if (res && res.ok) await cache.put(key, res.clone());
     return res;
   });

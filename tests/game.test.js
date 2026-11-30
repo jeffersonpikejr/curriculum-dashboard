@@ -369,3 +369,50 @@ test('settings, HUD numbers and the progress figures', () => {
   assert.ok(lib.total > 300 && lib.locked > 0);
   assert.deepEqual(h.json('finishRun().perfect'), false, 'a clean sheet needs ten cards');
 });
+
+test('archive: a card leaves the deck with its memory kept, undo returns it exactly, and the library lists it as Archived', () => {
+  const h = load({ now: NOV, state: defaults() });
+  const inQueue = id => h.run(`buildQueue().some(q => q.id === ${JSON.stringify(id)})`);
+  // A card already studied.
+  const seen = firstRecall(h);
+  h.run(`gradeCard(${JSON.stringify(seen)}, 3)`);
+  h.setNow('2026-11-29T12:20:00');
+  assert.equal(inQueue(seen), true, 'its learning step is due');
+  const memory = h.json(`P.srs[${JSON.stringify(seen)}]`);
+  const game = h.json('P.game');
+  const w = h.writes();
+  assert.deepEqual(h.json(`archiveCard(${JSON.stringify(seen)})`), { ok: true, id: seen });
+  assert.equal(h.writes() - w, 1, 'one save');
+  assert.equal(inQueue(seen), false);
+  assert.deepEqual(h.json(`P.srs[${JSON.stringify(seen)}]`), { ...memory, x: true }, 'memory kept, flagged archived');
+  assert.deepEqual(h.json('P.game'), game, 'no XP, no grade, the combo untouched');
+  assert.equal(h.run(`statusLabel(P.srs[${JSON.stringify(seen)}], Date.now())`), 'Archived');
+  assert.equal(h.json('libraryCounts().suspended'), 1);
+  h.run("S.tab = 'cards'; S.cardFilter = 'suspended'");
+  assert.match(h.run('cardsHtml()'), /lib-status st-off">Archived</);
+  assert.ok(h.run('cardsHtml()').includes('>Archived</button>'), 'the filter is called Archived');
+  assert.equal(h.json('undoLast()').id, seen);
+  assert.deepEqual(h.json(`P.srs[${JSON.stringify(seen)}]`), memory, 'undo restores it exactly');
+  assert.equal(inQueue(seen), true);
+  // A card never seen: archiving parks it, undo leaves no trace.
+  const fresh = h.json("buildQueue().find(q => q.phase === 'new').id");
+  h.run(`archiveCard(${JSON.stringify(fresh)})`);
+  assert.equal(inQueue(fresh), false);
+  assert.equal(h.run(`P.srs[${JSON.stringify(fresh)}].x`), true);
+  h.run('undoLast()');
+  assert.equal(h.run(`P.srs[${JSON.stringify(fresh)}]`), undefined);
+  // Bring back from the library.
+  h.run(`archiveCard(${JSON.stringify(seen)}); setSuspended(${JSON.stringify(seen)}, false)`);
+  assert.equal(inQueue(seen), true);
+});
+
+test('archive: every recall card carries it on its back, beside the way back to the question', () => {
+  const h = load({ now: NOV, state: defaults(), view: 'deck' });
+  for (const id of [firstRecall(h), 'tracks:7']) {
+    const html = h.run(`recallHtml(cardById(${JSON.stringify(id)}), 'new')`);
+    const back = html.slice(html.indexOf('face face-back'));
+    assert.match(back, new RegExp(`data-archive="${id}"[^>]*>Archive</button><span>Tap to turn back</span>`));
+    assert.ok(html.includes('stamp stamp-archive'));
+    assert.ok(!html.slice(0, html.indexOf('face face-back')).includes('data-archive'), 'not on the front');
+  }
+});

@@ -18,7 +18,7 @@ import { escapeHtml, fitClass, plural, reducedMotion, richText } from '../core/u
 import { getHomework } from '../core/homework.js';
 import { sanitizeHtml } from '../anki/sanitize.js';
 import { mediaUrl } from '../core/decks.js';
-import { RUN, acceptQuest, addBonusNew, addBonusReviews, buildQueue, canMarkUnread, canUndo, cardById, comingUp, markUnread, sourceLabel, completeQuest, deferQuest, finishRun, gradeCard, hudState, reviewAhead, undoLast } from '../game/session.js';
+import { RUN, acceptQuest, addBonusNew, addBonusReviews, archiveCard, buildQueue, canMarkUnread, canUndo, cardById, comingUp, markUnread, sourceLabel, completeQuest, deferQuest, finishRun, gradeCard, hudState, reviewAhead, undoLast } from '../game/session.js';
 import { AGAIN, EASY, GOOD, HARD, preview } from '../game/srs.js';
 import { XP, readingXp } from '../game/xp.js';
 import { SFX, haptic, unlockAudio } from './feedback.js';
@@ -34,14 +34,15 @@ import { go } from './shell.js';
 
 /** @type {QueueItem|null} */
 let _top = null;
-let _flipped = false;
+let _flipped = false;  // which side is showing
+let _revealed = false; // the answer has been seen: grading is open, even with the question turned back up
 let _queueLen = 0;
 let _keysBound = false;
 /** @type {string|null} */
 let _inspect = null;
 
 /** Debug: bring any card to the top of the deck by id (see window.CD in main.js). */
-export function showCard(id) { _inspect = id; _flipped = false; _top = null; syncStack({ entering: 'dealing' }); }
+export function showCard(id) { _inspect = id; _flipped = false; _revealed = false; _top = null; syncStack({ entering: 'dealing' }); }
 
 const $ = id => document.getElementById(id);
 const topicOf = id => T.find(t => t.id === id);
@@ -111,12 +112,15 @@ function recallHtml(c, phase) {
           <div class="card-a ${fitClass(c.back)}${c.backHtml ? ' rich' : ''}">${c.backHtml ? sanitizeHtml(c.backHtml) : richText(c.back)}</div>
           ${c.note ? `<div class="card-note">${richText(c.note)}</div>` : ''}
         </div>
+        <div class="card-foot back-foot"><button type="button" class="card-archive" data-archive="${escapeHtml(c.id)}" aria-label="Archive this card: stop it coming back">Archive</button><span>Tap to turn back</span></div>
       </div>
     </div>
     <div class="stamp stamp-right">${c.self ? 'Three ideas' : 'Good'}</div>
     <div class="stamp stamp-left">Again</div>
     <div class="stamp stamp-up">${c.self ? 'Could teach it' : 'Easy'}</div>
-    <div class="stamp stamp-down">Hard</div>`;
+    <div class="stamp stamp-down">Hard</div>
+    <div class="stamp stamp-archive">Archived</div>
+    <div class="stamp stamp-unread">Not read</div>`;
 }
 
 function questReward(q) {
@@ -217,7 +221,7 @@ export function syncStack(o) {
   stack.style.setProperty('--lift', '0');
   const prevId = _top && _top.id;
   _top = want[0] || null;
-  if (!_top || _top.id !== prevId) _flipped = false;
+  if (!_top || _top.id !== prevId) { _flipped = false; _revealed = false; }
   const top = topEl();
   if (top) { top.classList.toggle('flipped', _flipped); markScroll(top); }
   const done = $('done');
@@ -287,7 +291,7 @@ function renderActions() {
       <button class="act act-right" data-act="right"><b>Accept</b><span>+${XP.accept} XP</span></button>`;
     return;
   }
-  if (!_flipped) {
+  if (!_revealed) {
     bar.className = 'actions actions-reveal';
     bar.innerHTML = `<button class="btn-wide btn-reveal" data-act="flip">Show answer</button>`;
     return;
@@ -406,13 +410,13 @@ function springBack(el, from) {
   el.animate(values.map(v => ({ transform: `translate3d(${(f.x * v).toFixed(2)}px, ${(f.y * v).toFixed(2)}px, 0) rotate(${(f.r * v).toFixed(3)}deg)` })), { duration, easing: 'linear' });
 }
 
-/** @param {HTMLElement} el @param {'left'|'right'|'up'|'down'} dir @param {{ x: number, y: number, r: number, vx?: number, vy?: number }} from */
-function flyOut(el, dir, from) {
+/** @param {HTMLElement} el @param {'left'|'right'|'up'|'down'} dir @param {{ x: number, y: number, r: number, vx?: number, vy?: number }} from @param {string} [stampKey] which stamp to show, when not the direction's */
+function flyOut(el, dir, from, stampKey) {
   el.classList.remove('dragging');
   el.classList.add('leaving');
   el.dataset.pos = 'x';
   const W = window.innerWidth || 400, H = window.innerHeight || 800;
-  const stamp = /** @type {HTMLElement|null} */ (el.querySelector('.stamp-' + dir));
+  const stamp = /** @type {HTMLElement|null} */ (el.querySelector('.stamp-' + (stampKey || dir)));
   if (stamp) stamp.style.opacity = '1';
   const to = dir === 'right' ? { x: W * 1.25, y: from.y + (from.vy || 0) * 160 + 30, r: 22 }
     : dir === 'left' ? { x: -W * 1.25, y: from.y + (from.vy || 0) * 160 + 30, r: -22 }
@@ -430,14 +434,17 @@ function flyOut(el, dir, from) {
   setTimeout(finish, duration + lead + 120); // belt and braces: a throttled tab never fires onfinish
 }
 
+/** Turn the top card over: to the answer, or back to the question. Once the answer has been seen, grading stays open either way up. */
 function flip() {
   const el = topEl();
-  if (!el || !_top || _top.type !== 'recall' || _flipped) return;
-  _flipped = true;
-  el.classList.add('flipped');
+  if (!el || !_top || _top.type !== 'recall') return;
+  _flipped = !_flipped;
+  const first = _flipped && !_revealed;
+  if (_flipped) _revealed = true;
+  el.classList.toggle('flipped', _flipped);
   markScroll(el);
   SFX.flip(); haptic('light');
-  renderActions();
+  if (first) renderActions();
 }
 
 // ── ACTIONS ──
@@ -452,7 +459,7 @@ function act(dir, from) {
   if (!el || !_top) return;
   const f = from || { x: 0, y: 0, r: 0 };
   if (_top.type === 'recall') {
-    if (!_flipped) { springBack(el, f); flip(); return; }
+    if (!_revealed) { springBack(el, f); flip(); return; }
     const grade = /** @type {1|2|3|4} */ (GRADE_BY_DIR[dir]);
     const res = gradeCard(_top.id, grade);
     if (!res.ok) { springBack(el, f); return; }
@@ -464,6 +471,7 @@ function act(dir, from) {
     // The same card can be dealt straight back (a learning step with nothing
     // else left): it must arrive face down, not remembered as turned over.
     _flipped = false;
+    _revealed = false;
     _top = null;
     showCombo(res.combo, res.mult, grade === AGAIN);
     celebrate(res, el);
@@ -527,7 +535,7 @@ function bindStack(stack) {
 
   const place = () => {
     if (!g || !_top) return;
-    const mode = _top.type === 'quest' ? 'quest' : (_flipped ? 'back' : 'front');
+    const mode = _top.type === 'quest' ? 'quest' : (_revealed ? 'back' : 'front');
     let x = g.dx, y = g.dy;
     if (mode === 'front') { x *= 0.32; y *= 0.16; }            // resisted until it is turned over
     else if (mode === 'quest' && y > 0) y *= 0.2;               // a challenge has no "down"
@@ -601,7 +609,7 @@ function bindStack(stack) {
 
 function onTap(el) {
   if (!_top || el.dataset.pos !== '0') return;
-  if (_top.type === 'recall' && !_flipped) flip();
+  if (_top.type === 'recall') flip();
 }
 
 // ── KEYS (desktop) ──
@@ -611,7 +619,8 @@ function onDeckKey(e) {
   if (t.tagName === 'INPUT' || t.tagName === 'SELECT' || t.tagName === 'TEXTAREA' || t.isContentEditable) return;
   const k = e.key;
   const dir = k === 'ArrowRight' || k === '3' ? 'right' : k === 'ArrowLeft' || k === '1' ? 'left' : k === 'ArrowUp' || k === '4' ? 'up' : k === 'ArrowDown' || k === '2' ? 'down' : null;
-  if (k === ' ' || k === 'Enter') { e.preventDefault(); unlockAudio(); if (_top && _top.type === 'recall' && !_flipped) flip(); else if (_top && _top.type === 'recall') act('right'); return; }
+  if (k === ' ' || k === 'Enter') { e.preventDefault(); unlockAudio(); if (_top && _top.type === 'recall' && !_revealed) flip(); else if (_top && _top.type === 'recall') act('right'); return; }
+  if ((k === 'f' || k === 'F') && _top && _top.type === 'recall') { e.preventDefault(); unlockAudio(); flip(); return; }
   if (dir) { e.preventDefault(); unlockAudio(); act(dir); return; }
   if ((k === 'z' || k === 'Z') && canUndo()) { e.preventDefault(); undoDeck(); }
 }
@@ -622,14 +631,15 @@ export function mountDeck() {
   const stack = $('stack');
   if (!stack) return;
   const pin = _top ? _top.id : null;
-  const keepFlip = _flipped;
+  const keepFlip = _flipped, keepRevealed = _revealed;
   _hudLevel = hudState().level.level;
   bindStack(stack);
   syncStack({ pin, entering: 'dealing' });
-  if (keepFlip && _top && _top.id === pin) {
-    _flipped = true;
+  if (keepRevealed && _top && _top.id === pin) {
+    _flipped = keepFlip;
+    _revealed = true;
     const el = topEl();
-    if (el) { el.classList.add('flipped', 'no-anim'); requestAnimationFrame(() => el.classList.remove('no-anim')); markScroll(el); }
+    if (el && keepFlip) { el.classList.add('flipped', 'no-anim'); requestAnimationFrame(() => el.classList.remove('no-anim')); markScroll(el); }
     renderActions();
   }
   showCombo(RUN.combo, 1 + 0.1 * Math.max(0, Math.min(10, RUN.combo - 1)), false);
@@ -653,6 +663,21 @@ export function mountDeck() {
   on('dock-undo', undoDeck);
   on('dock-quests', () => { SFX.open(); openQuests(); });
   const home = $('home');
+  // "Archive" on the back of a card: it stops coming up; undo brings it back.
+  stack.addEventListener('click', e => {
+    const b = /** @type {HTMLElement|null} */ (/** @type {Element} */ (e.target).closest('[data-archive]'));
+    if (!b || !_top || b.dataset.archive !== _top.id) return;
+    e.stopPropagation();
+    unlockAudio();
+    const r = archiveCard(_top.id);
+    if (!r.ok) return;
+    const el = topEl();
+    SFX.defer(); haptic('light');
+    if (el) flyOut(el, 'down', { x: 0, y: 0, r: 0 }, 'archive');
+    _flipped = false; _revealed = false; _top = null;
+    afterAction();
+    toast('Archived. It won\u2019t come back; find it in the card library under Archived.');
+  });
   // "Not read yet": switch off what the card tests; it and every card from that source leave the deck.
   stack.addEventListener('click', e => {
     const b = /** @type {HTMLElement|null} */ (/** @type {Element} */ (e.target).closest('[data-unread]'));
@@ -664,8 +689,8 @@ export function mountDeck() {
     if (r.ok) {
       const el = topEl();
       SFX.defer(); haptic('light');
-      if (el) flyOut(el, 'down', { x: 0, y: 0, r: 0 });
-      _flipped = false; _top = null;
+      if (el) flyOut(el, 'down', { x: 0, y: 0, r: 0 }, 'unread');
+      _flipped = false; _revealed = false; _top = null;
       afterAction();
       const n = r.hidden > 1 ? ` ${r.hidden - 1} more ${r.hidden - 1 === 1 ? 'card' : 'cards'} from it set aside.` : '';
       if (r.shelvable) actionToast(`${r.label} is off.${n} It is still on your reading plan.`, 'Shelve it', () => { if (shelveBooks([/** @type {string} */ (r.shelvable)])) toast('Moved to the Shelf'); refreshDeck(); });

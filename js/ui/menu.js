@@ -250,7 +250,7 @@ export function maybeWelcome() {
       <div class="welcome">
         ${kept}
         <ul class="welcome-how">
-          <li><b>Tap</b> a card to turn it over.</li>
+          <li><b>Tap</b> a card to turn it over, and again to turn it back. <b>Archive</b>, on the back, retires a card you don’t want to keep memorizing.</li>
           <li><b>Swipe right</b> if you knew it, <b>left</b> if you did not. Up is easy, down is hard.</li>
           <li><b>Challenge cards</b> are today's reading and practice: right to accept, left for tomorrow.</li>
           <li>Cards only come from what you have read. Switch sources on under <b>What you’ve read</b> in the menu, or tap <b>Not read yet</b> on a card.</li>

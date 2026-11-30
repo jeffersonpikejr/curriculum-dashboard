@@ -104,10 +104,10 @@ export function isReview(e) { return !!e && e.st === State.Review; }
 /** @param {SrsEntry|undefined|null} e */
 export function isMature(e) { return !!e && e.st === State.Review && e.s >= MATURE_DAYS; }
 
-/** A short status for the card library: New, Learning, Due, or the time until due. */
+/** A short status for the card library: New, Archived, Learning, Due, or the time until due. */
 export function statusLabel(e, now) {
   if (!e) return 'New';
-  if (e.x) return 'Suspended';
+  if (e.x) return 'Archived';
   if (isLearning(e)) return 'Learning';
   if (e.d <= now) return 'Due';
   return 'In ' + intervalLabel(e.d - now);

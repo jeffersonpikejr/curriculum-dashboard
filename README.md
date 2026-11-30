@@ -6,7 +6,7 @@ A static site with no build step: native ES modules, one vendored library, no bu
 
 ## How it plays
 
-- **Recall cards.** Tap to turn, then swipe right (Good), left (Again), up (Easy) or down (Hard), or use the buttons, which show when each grade brings the card back. Scheduling is FSRS-6.
+- **Recall cards.** Tap to turn, then swipe right (Good), left (Again), up (Easy) or down (Hard), or use the buttons, which show when each grade brings the card back. Scheduling is FSRS-6. Tap again to turn the card back to the question (`F` on a keyboard); once you have seen the answer you can grade with either side up. **Archive**, on the back of every card, retires a card that is not worth memorizing: it stops coming up, keeps its history, and can be brought back from the card library (or with undo).
 - **Challenge cards.** Today's reading slice and this week's deliverables. Right accepts one as a quest for the day, left defers it to tomorrow, up finishes one you have already done. Accepted quests wait behind the flag button.
 - **Your own cards.** The + button: question, answer, topic, optionally the reverse card. Dealt the same day.
 - **Your Anki decks.** Menu, Import an Anki deck: choose a `.apkg` or a whole-collection `.colpkg`. The file is read on the device (zip, zstd, SQLite and Anki's templates are all handled in the browser) and each studied card keeps its schedule, converted from SM-2 to FSRS the way Anki itself does it. Imported decks can be paused, filed under a topic, or removed from the card library. A daily review limit (Settings) deals a backlog longest-overdue first instead of all at once.
@@ -98,6 +98,7 @@ The menu footer shows the same version. An installed copy updates itself the nex
 
 ## Changelog
 
+- **v36** (2026-11-30): Tap a turned card to turn it back to the question; grading stays open with either side up. Archive on the back of every card retires it from the deck, with undo, and the card library lists it under Archived (the old Suspended, renamed), with Bring back.
 - **v35** (2026-11-30): What you've read. Cards no longer unlock by the calendar alone: each built-in card is tied to the source it tests and is dealt only once that source is on. Sources switch on by themselves from pages logged, deliverables done and ✓ marks, and by hand on the new What you've read page (with chapter switches for Friedman and RAPS). Not read yet on a card turns its source off, with undo, and offers to shelve a book you have not started that is still on the reading plan. Concept cards name their source on the front.
 - **v34** (2026-11-29): New app icon: a chart-paper index card with an ink check mark on the walnut desk, over a leather card. Supplied as artwork; cut to the iOS, PWA, maskable and favicon sizes.
 - **v33** (2026-11-29): The reading room. A new look: a lodge library after dark (walnut, oxblood leather, green baize, aged brass) crossed with the chart from Ink Before Dark. Recall cards are sheets of that chart paper, with its dot grid, a neatline and blue-black ink; challenges are leather cards with brass tooling. One serif family throughout (Iowan Old Style, then Palatino, then Georgia), italic titles, small tracked capitals for labels, hairline boxes instead of pills, and cloth-binding topic colours. Emoji are gone from the older pages. Fixed: a card dealt straight back after a grade arrived face up.

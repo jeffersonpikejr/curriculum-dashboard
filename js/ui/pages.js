@@ -52,7 +52,7 @@ export function readingHtml() {
 }
 
 // ── CARD LIBRARY ──
-const LIB_FILTERS = [['all', 'All'], ['due', 'Due'], ['learning', 'Learning'], ['new', 'New'], ['mine', 'Yours'], ['locked', 'Not in play'], ['suspended', 'Suspended']];
+const LIB_FILTERS = [['all', 'All'], ['due', 'Due'], ['learning', 'Learning'], ['new', 'New'], ['mine', 'Yours'], ['locked', 'Not in play'], ['suspended', 'Archived']];
 
 function libRows() {
   const now = Date.now(), today = todayIso();
@@ -77,7 +77,7 @@ function libRows() {
     if (f === 'all' && locked) continue;
     if (q && !(c.front + ' ' + c.back + ' ' + c.kicker).toLowerCase().includes(q)) continue;
     const why = c.kind === 'anki' ? 'Paused' : c.gate === 'plan' || !(c.sources && c.sources.length) ? 'Not yet' : 'Not read';
-    const status = locked ? (e ? 'Set aside' : why) : suspended ? 'Suspended' : due && !isLearning(e) ? 'Due' : statusLabel(e, now);
+    const status = locked ? (e ? 'Set aside' : why) : suspended ? 'Archived' : due && !isLearning(e) ? 'Due' : statusLabel(e, now);
     const cls = locked ? 'st-locked' : suspended ? 'st-off' : !e ? 'st-new' : due ? 'st-due' : isMature(e) ? 'st-mature' : 'st-young';
     rows.push({ c, status, cls });
   }
@@ -160,7 +160,7 @@ function openDeckSheet(top) {
 export function cardsHtml() {
   const n = libraryCounts();
   return `
-    <div class="page-lede">${n.total} cards: ${n.seen} met, ${n.mature} with a three-week memory${n.locked ? `, ${n.locked} not in play yet` : ''}${n.own ? `, ${n.own} your own` : ''}.</div>
+    <div class="page-lede">${n.total} cards: ${n.seen} met, ${n.mature} with a three-week memory${n.locked ? `, ${n.locked} not in play yet` : ''}${n.suspended ? `, ${n.suspended} archived` : ''}${n.own ? `, ${n.own} your own` : ''}.</div>
     <div class="set-list"><button class="set-row set-link" data-go="sources"><span><b>What you’ve read</b><em>Cards only come from sources that are on: ${sourcesSummary()}</em></span>${ICON.chevron}</button></div>
     ${decksHtml()}
     <div class="sec-title">All cards</div>
@@ -179,7 +179,7 @@ function openCardSheet(id) {
   const raw = own ? P.customCards.find(x => x.id === id) : null;
   const now = Date.now();
   const facts = !e || e.st === 0 ? (own || isUnlocked(c) ? 'Not met yet' : 'Unlocks with its week on the plan')
-    : [`Seen ${e.r}×`, e.l ? plural(e.l, 'lapse') : 'no lapses', e.s ? `memory ${intervalLabel(e.s * 86400000)}` : '', e.x ? 'suspended' : (e.d <= now ? 'due now' : `due in ${intervalLabel(e.d - now)}`)].filter(Boolean).join(' · ');
+    : [`Seen ${e.r}×`, e.l ? plural(e.l, 'lapse') : 'no lapses', e.s ? `memory ${intervalLabel(e.s * 86400000)}` : '', e.x ? 'archived' : (e.d <= now ? 'due now' : `due in ${intervalLabel(e.d - now)}`)].filter(Boolean).join(' · ');
   let topic = raw ? +raw.t || 0 : 0;
   const chips = () => [{ id: 0, short: 'General' }, ...T].map(t => `<button type="button" class="chip ${topic === t.id ? 'on' : ''}" data-topic="${t.id}" style="--tc:${t.id ? `var(--t${t.id})` : 'var(--brass)'}">${escapeHtml(t.short || t.title)}</button>`).join('');
   openSheet({
@@ -191,7 +191,7 @@ function openCardSheet(id) {
         <div class="card-facts">${facts}</div>
         <div class="sheet-actions sheet-actions-row">
           <button class="btn-wide btn-quiet btn-danger" data-do="delete">Delete</button>
-          <button class="btn-wide btn-quiet" data-do="suspend">${e && e.x ? 'Bring back' : 'Suspend'}</button>
+          <button class="btn-wide btn-quiet" data-do="suspend">${e && e.x ? 'Bring back' : 'Archive'}</button>
           <button class="btn-wide btn-brass" data-do="save">Save</button>
         </div>` : `
         <div class="cs-q${c.frontHtml ? ' rich' : ''}">${c.frontHtml ? sanitizeHtml(c.frontHtml) : richText(c.front)}</div>
@@ -200,7 +200,7 @@ function openCardSheet(id) {
         <div class="cs-a${c.backHtml ? ' rich' : ''}">${c.backHtml ? sanitizeHtml(c.backHtml) : richText(c.back)}</div>
         ${c.note ? `<div class="cs-note">${richText(c.note)}</div>` : ''}
         <div class="card-facts">${facts}</div>
-        <div class="sheet-actions"><button class="btn-wide btn-quiet" data-do="suspend">${e && e.x ? 'Bring this card back' : 'Suspend this card'}</button></div>`,
+        <div class="sheet-actions"><button class="btn-wide btn-quiet" data-do="suspend">${e && e.x ? 'Bring this card back' : 'Archive this card'}</button></div>`,
     onMount: (el, close) => {
       hydrateImages(el);
       el.addEventListener('click', ev => {
@@ -209,7 +209,7 @@ function openCardSheet(id) {
         const b = /** @type {HTMLElement|null} */ (/** @type {Element} */ (ev.target).closest('[data-do]'));
         if (!b) return;
         const act = b.dataset.do;
-        if (act === 'suspend') { setSuspended(id, !(e && e.x)); toast(e && e.x ? 'Card is back in the deck' : 'Card suspended'); }
+        if (act === 'suspend') { setSuspended(id, !(e && e.x)); toast(e && e.x ? 'Card is back in the deck' : 'Card archived'); }
         else if (act === 'delete') { if (!confirm('Delete this card and its review history?')) return; deleteCustomCard(id); toast('Card deleted'); }
         else if (act === 'save') {
           const f = /** @type {HTMLTextAreaElement} */ (el.querySelector('#ce-front')).value, bk = /** @type {HTMLTextAreaElement} */ (el.querySelector('#ce-back')).value;

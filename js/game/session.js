@@ -214,7 +214,7 @@ export const RUN = { combo: 0, best: 0, n: 0, ok: 0, xp: 0, startedAt: 0, sinceQ
 export const QUEST_EVERY = 3;
 
 /** One-deep undo: the game state and the card memory as they were before the last action. */
-/** @type {null | { kind: 'review'|'quest'|'add'|'sources', id?: string|null, ids?: string[], prev?: any, game: string, run: string }} */
+/** @type {null | { kind: 'review'|'quest'|'add'|'sources'|'archive', id?: string|null, ids?: string[], prev?: any, game: string, run: string }} */
 let _gameUndo = null;
 function takeUndo(kind, extra) {
   _gameUndo = { kind, ...extra, game: JSON.stringify(P.game), run: JSON.stringify(RUN) };
@@ -226,7 +226,7 @@ export function undoLast() {
   const u = _gameUndo;
   if (!u) return { ok: false };
   _gameUndo = null;
-  if (u.kind === 'review' && u.id) {
+  if ((u.kind === 'review' || u.kind === 'archive') && u.id) {
     if (u.prev) P.srs[u.id] = u.prev; else delete P.srs[u.id];
   } else if (u.kind === 'quest') {
     undoCardAction();
@@ -545,7 +545,23 @@ export function deleteCustomCard(id) {
   return P.customCards.length !== before;
 }
 
-/** Suspend or bring back any card. A card never seen gets a parked entry so the flag has a home. */
+/**
+ * Archive a card from the deck: it stops coming up, its memory is kept, and
+ * undo (or Bring back in the card library) returns it. No XP, no grade, and
+ * the combo is left alone.
+ * @param {string} id
+ */
+export function archiveCard(id) {
+  const card = cardById(id);
+  if (!card) return { ok: false };
+  const prev = P.srs[id];
+  takeUndo('archive', { id, prev: prev ? { ...prev } : null });
+  RUN.ahead = RUN.ahead.filter(x => x !== id);
+  setSuspended(id, true);
+  return { ok: true, id };
+}
+
+/** Archive (suspend) or bring back any card. A card never seen gets a parked entry so the flag has a home. */
 export function setSuspended(id, on) {
   const e = P.srs[id];
   if (on) {

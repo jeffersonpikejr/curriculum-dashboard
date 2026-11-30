@@ -165,6 +165,8 @@ export function normalizePersistent(merged) {
   g.reviewsPerDay = _num(g.reviewsPerDay, 0) > 0 ? g.reviewsPerDay : gd.reviewsPerDay;
   if (!_isMap(g.decksOff)) g.decksOff = {};
   if (!_isMap(g.deckTopic)) g.deckTopic = {};
+  if (!_isMap(g.sources)) g.sources = {};
+  for (const k of Object.keys(g.sources)) if (typeof g.sources[k] !== 'boolean') delete g.sources[k];
   return merged;
 }
 

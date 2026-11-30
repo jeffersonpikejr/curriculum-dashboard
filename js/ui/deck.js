@@ -12,19 +12,21 @@
 import { todayIso } from '../core/dates.js';
 import { BOOK_PROGRESS, T } from '../data.js';
 import { P } from '../core/state.js';
+import { shelveBooks } from '../core/engine.js';
 import { S } from '../core/ui-state.js';
 import { escapeHtml, fitClass, plural, reducedMotion, richText } from '../core/util.js';
 import { getHomework } from '../core/homework.js';
 import { sanitizeHtml } from '../anki/sanitize.js';
 import { mediaUrl } from '../core/decks.js';
-import { RUN, acceptQuest, addBonusNew, addBonusReviews, buildQueue, canUndo, cardById, comingUp, completeQuest, deferQuest, finishRun, gradeCard, hudState, reviewAhead, undoLast } from '../game/session.js';
+import { RUN, acceptQuest, addBonusNew, addBonusReviews, buildQueue, canMarkUnread, canUndo, cardById, comingUp, markUnread, sourceLabel, completeQuest, deferQuest, finishRun, gradeCard, hudState, reviewAhead, undoLast } from '../game/session.js';
 import { AGAIN, EASY, GOOD, HARD, preview } from '../game/srs.js';
 import { XP, readingXp } from '../game/xp.js';
 import { SFX, haptic, unlockAudio } from './feedback.js';
 import { confetti, flyLabel, springCurve } from './fx.js';
 import { ICON } from './icons.js';
-import { modalState, toast } from './chrome.js';
+import { actionToast, modalState, toast } from './chrome.js';
 import { openAddCard, openMenu, openQuests, openReadingFinish } from './menu.js';
+import { openSourcesSheet } from './sources.js';
 import { sheetOpen } from './sheets.js';
 import { go } from './shell.js';
 
@@ -88,6 +90,8 @@ export function homeHtml() {
 
 /** @param {import('../game/recall.js').RecallCard} c @param {string} phase */
 function recallHtml(c, phase) {
+  // Names the source(s) the card tests, for the "Not read yet" button on its front.
+  const unread = canMarkUnread(c) ? (c.sources || []).map(id => sourceLabel(id)).join(' and ') : '';
   const kicker = `<div class="card-kicker"><i class="dot"></i><span>${escapeHtml(c.kicker)}</span>${phase === 'new' ? '<em class="tag">New</em>' : phase === 'learning' ? '<em class="tag tag-learn">Again</em>' : ''}</div>`;
   return `
     <div class="card-inner">
@@ -97,7 +101,7 @@ function recallHtml(c, phase) {
           <div class="card-q ${fitClass(c.front)}${c.frontHtml ? ' rich' : ''}">${c.frontHtml ? sanitizeHtml(c.frontHtml) : richText(c.front)}</div>
           ${c.hint ? `<div class="card-hint">${escapeHtml(c.hint)}</div>` : ''}
         </div>
-        <div class="card-foot">Tap to turn</div>
+        <div class="card-foot${unread ? ' has-unread' : ''}"><span>Tap to turn</span>${unread ? `<button type="button" class="card-unread" data-unread="${escapeHtml(c.id)}" aria-label="I have not read ${escapeHtml(unread)} yet">Not read yet</button>` : ''}</div>
       </div>
       <div class="face face-back">
         ${kicker}
@@ -649,6 +653,27 @@ export function mountDeck() {
   on('dock-undo', undoDeck);
   on('dock-quests', () => { SFX.open(); openQuests(); });
   const home = $('home');
+  // "Not read yet": switch off what the card tests; it and every card from that source leave the deck.
+  stack.addEventListener('click', e => {
+    const b = /** @type {HTMLElement|null} */ (/** @type {Element} */ (e.target).closest('[data-unread]'));
+    if (!b || !_top || b.dataset.unread !== _top.id) return;
+    e.stopPropagation();
+    unlockAudio();
+    const id = _top.id;
+    const r = markUnread(id);
+    if (r.ok) {
+      const el = topEl();
+      SFX.defer(); haptic('light');
+      if (el) flyOut(el, 'down', { x: 0, y: 0, r: 0 });
+      _flipped = false; _top = null;
+      afterAction();
+      const n = r.hidden > 1 ? ` ${r.hidden - 1} more ${r.hidden - 1 === 1 ? 'card' : 'cards'} from it set aside.` : '';
+      if (r.shelvable) actionToast(`${r.label} is off.${n} It is still on your reading plan.`, 'Shelve it', () => { if (shelveBooks([/** @type {string} */ (r.shelvable)])) toast('Moved to the Shelf'); refreshDeck(); });
+      else toast(`${r.label} is off.${n} Undo brings it back.`);
+    } else if (r.choose && r.choose.length) {
+      openSourcesSheet(r.choose, () => refreshDeck());
+    }
+  });
   if (home) home.addEventListener('click', e => {
     const t = /** @type {HTMLElement|null} */ (/** @type {Element} */ (e.target).closest('[data-go], [data-open]'));
     if (!t) return;

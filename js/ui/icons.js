@@ -27,5 +27,6 @@ export const ICON = {
   snow: svg('<path d="M12 3v18M4.200 7.500l15.600 9M19.800 7.500l-15.600 9"/>'),
   sound: svg('<path d="M4 10v4h3l5 4V6L7 10Z"/><path d="M16 9a4 4 0 0 1 0 6M18.500 6.500a8 8 0 0 1 0 11"/>'),
   target: svg('<circle cx="12" cy="12" r="8.500"/><circle cx="12" cy="12" r="4"/><circle cx="12" cy="12" r=".800" fill="currentColor"/>'),
+  check2: svg('<rect x="4" y="4" width="16" height="16" rx="2"/><path d="m8 12.500 2.700 2.700L16 9.500"/>'),
   topics: svg('<circle cx="6.500" cy="6.500" r="2.500"/><circle cx="17.500" cy="6.500" r="2.500"/><circle cx="6.500" cy="17.500" r="2.500"/><circle cx="17.500" cy="17.500" r="2.500"/>'),
 };

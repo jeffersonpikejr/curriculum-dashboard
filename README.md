@@ -12,7 +12,9 @@ A static site with no build step: native ES modules, one vendored library, no bu
 - **Your Anki decks.** Menu, Import an Anki deck: choose a `.apkg` or a whole-collection `.colpkg`. The file is read on the device (zip, zstd, SQLite and Anki's templates are all handled in the browser) and each studied card keeps its schedule, converted from SM-2 to FSRS the way Anki itself does it. Imported decks can be paused, filed under a topic, or removed from the card library. A daily review limit (Settings) deals a backlog longest-overdue first instead of all at once.
 - **XP, levels, combo, daily goal, streak.** A remembered card pays 10 XP, up to double on a run of hits; a miss still pays 4. Reading pays 2 XP a page, a deliverable 50. Meeting the daily goal extends the streak; every seventh day banks a freeze that covers one missed day. Undo reverses the last action, exactly.
 
-Where the cards come from: 225 are generated from `js/data.js` by `js/game/recall.js` (authors, priority chapters, what each track covers, how each topic is practised, and a self-graded free-recall prompt per week of the plan), so they are right by construction and change when the curriculum does. 93 concept cards in `js/game/seed-cards.js` are hand-written from the readings and were fact-checked. A card unlocks in the curriculum week it belongs to.
+Where the cards come from: 225 are generated from `js/data.js` by `js/game/recall.js` (authors, priority chapters, what each track covers, how each topic is practised, and a self-graded free-recall prompt per week of the plan), so they are right by construction and change when the curriculum does. 93 concept cards in `js/game/seed-cards.js` are hand-written from the readings and were fact-checked.
+
+**Cards only test what you have read.** Every built-in card names the book, guidance, paper or course it tests (`js/game/sources.js` maps each resource line and citation to one of 50 sources), and is dealt only when that source is on in Menu, What you've read. A source is on by itself once your save shows you started it: pages logged in it, a deliverable done for a week that uses it, or a ✓ on the reading list; switch any source on or off by hand. Friedman and RAPS chapter cards follow your page count chapter by chapter. On a card, **Not read yet** switches its source off in one tap (undoable). Cards about the plan itself (tracks, practice rules, reading lists) still unlock with the curriculum week, behind one switch of their own. A card whose source goes off is set aside with its memory kept.
 
 ## Layout
 
@@ -25,7 +27,7 @@ js/main.js              entry
 js/data.js              the curriculum: calendar, books, topics. Edit this to change content
 js/version.js           APP_VERSION
 js/core/                state + save migration, engine, plan, rebalance, homework cards, gist sync
-js/game/                FSRS adapter, card generation, concept cards, XP/streak rules, the session engine
+js/game/                FSRS adapter, card generation, concept cards, sources (what each card tests), XP/streak rules, the session engine
 js/ui/                  deck, sheets, menu, pages, sound/haptics, effects, shell (render + routing)
 js/views/               the older pages: this week, books, timeline, topic, log, modals, event binding
 js/anki/                Anki import: zip reader, read-only SQLite reader, templates, HTML sanitizer, package reader
@@ -65,6 +67,7 @@ npm run test:todo   # the Session 2 acceptance contract (each test is a known, o
 
 - `tests/migration.test.js` runs the save migration against `tests/fixtures/state-v30.json`, a synthetic save shaped like a real one, both as a pure function and by booting the whole app on it.
 - `tests/recall.test.js` checks every generated card's answer against `js/data.js`.
+- `tests/sources.test.js` checks that every reading and resource line in `js/data.js` maps to a source, and that no card is dealt while its source is off.
 - `tests/game.test.js` covers XP, streaks, FSRS scheduling, the queue, quests and undo.
 - `tests/modules.test.js` checks the import graph the way a browser resolves it, and that the asset stamps are current.
 - `tests/anki.test.js` covers the importer against two synthetic packages (current and legacy Anki layouts) built by `tests/fixtures/make-anki-fixture.cjs`: the SQLite reader row for row, templates and cloze, the sanitizer against the usual injection disguises, the schedule conversion, and imported cards in the queue.
@@ -95,6 +98,7 @@ The menu footer shows the same version. An installed copy updates itself the nex
 
 ## Changelog
 
+- **v35** (2026-11-30): What you've read. Cards no longer unlock by the calendar alone: each built-in card is tied to the source it tests and is dealt only once that source is on. Sources switch on by themselves from pages logged, deliverables done and ✓ marks, and by hand on the new What you've read page (with chapter switches for Friedman and RAPS). Not read yet on a card turns its source off, with undo, and offers to shelve a book you have not started that is still on the reading plan. Concept cards name their source on the front.
 - **v34** (2026-11-29): New app icon: a chart-paper index card with an ink check mark on the walnut desk, over a leather card. Supplied as artwork; cut to the iOS, PWA, maskable and favicon sizes.
 - **v33** (2026-11-29): The reading room. A new look: a lodge library after dark (walnut, oxblood leather, green baize, aged brass) crossed with the chart from Ink Before Dark. Recall cards are sheets of that chart paper, with its dot grid, a neatline and blue-black ink; challenges are leather cards with brass tooling. One serif family throughout (Iowan Old Style, then Palatino, then Georgia), italic titles, small tracked capitals for labels, hairline boxes instead of pills, and cloth-binding topic colours. Emoji are gone from the older pages. Fixed: a card dealt straight back after a grade arrived face up.
 - **v32** (2026-11-29): Anki import. A `.apkg` or `.colpkg` is opened on the device: a zip reader, a vendored zstd decompressor and a small read-only SQLite reader get at the collection; note-type templates (conditionals, cloze, reversed cards) are rendered and sanitized; images come along; each studied card's SM-2 schedule becomes an FSRS state. Imported decks live in IndexedDB, keep Anki's new-card order, can be paused or filed under a topic, and show in the card library and on the progress page. New daily review limit (default 50, longest-overdue first) with "review more" at the end of the deck.

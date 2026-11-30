@@ -21,6 +21,7 @@ import { ICON } from './icons.js';
 import { openModal, toast } from './chrome.js';
 import { openImport } from './import.js';
 import { openSheet } from './sheets.js';
+import { sourcesSummary } from './sources.js';
 import { celebrate, refreshDeck } from './deck.js';
 import { go } from './shell.js';
 
@@ -46,6 +47,7 @@ export function menuHtml() {
         ${row('data-sheet="quests"', ICON.flag, "Today's quests", quests ? `${quests} to finish` : '')}
         ${row('data-go="this-week"', ICON.calendar, 'This week', active ? `${plural(active, 'book')} in play` : '')}
         ${row('data-go="reading"', ICON.book, 'Reading list', '')}
+        ${row('data-go="sources"', ICON.check2, 'What you\u2019ve read', sourcesSummary())}
         ${row('data-go="timeline"', ICON.timeline, 'Timeline', '')}
         ${row('data-go="log"', ICON.list, 'Session log', P.sessions.length ? `${P.sessions.length}` : '')}
       </div>
@@ -229,11 +231,11 @@ export function openReadingFinish(id) {
 }
 
 // ── FIRST RUN ──
-/** Shown once per device, and once more when a save from an older version has just been migrated. */
+/** Shown once per device, and once more when a save from an older version has just been migrated. Returns whether it showed. */
 export function maybeWelcome() {
   const seen = S.intro;
   const migrated = LOAD_INFO.migratedFrom !== null;
-  if (seen && !migrated) return;
+  if (seen && !migrated) return false;
   const h = hudState();
   const sessions = P.sessions.length;
   const kept = migrated ? `
@@ -251,6 +253,7 @@ export function maybeWelcome() {
           <li><b>Tap</b> a card to turn it over.</li>
           <li><b>Swipe right</b> if you knew it, <b>left</b> if you did not. Up is easy, down is hard.</li>
           <li><b>Challenge cards</b> are today's reading and practice: right to accept, left for tomorrow.</li>
+          <li>Cards only come from what you have read. Switch sources on under <b>What you’ve read</b> in the menu, or tap <b>Not read yet</b> on a card.</li>
           <li>The menu, bottom left, has the plan, the timeline and the logs.</li>
         </ul>
         <button class="btn-wide btn-brass" data-sheet-ok>Deal me in</button>
@@ -261,8 +264,10 @@ export function maybeWelcome() {
     },
     onClose: () => {
       S.intro = true;
+      S.sourcesSeen = true;
       saveUiState();
       LOAD_INFO.migratedFrom = null;
     },
   });
+  return true;
 }

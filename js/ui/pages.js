@@ -13,7 +13,7 @@ import { S, saveUiState } from '../core/ui-state.js';
 import { escapeHtml, plural, richText } from '../core/util.js';
 import { sanitizeHtml } from '../anki/sanitize.js';
 import { refileImported, removeImportedDeck } from '../core/decks.js';
-import { allCards, cardById, deckStats, deleteCustomCard, hudState, isUnlocked, libraryCounts, setDeckOption, retentionRate, reviewForecast, setGameSetting, setSuspended, topicMastery, updateCustomCard } from '../game/session.js';
+import { allCards, cardById, deckStats, deleteCustomCard, hudState, isUnlocked, libraryCounts, setDeckOption, retentionRate, reviewForecast, setGameSetting, setSuspended, sourceState, topicMastery, updateCustomCard } from '../game/session.js';
 import { intervalLabel, isLearning, isMature, statusLabel } from '../game/srs.js';
 import { BADGES, GOAL_CHOICES, NEW_PER_DAY_CHOICES, RETENTION_CHOICES, REVIEWS_PER_DAY_CHOICES, addDays, xpForLevel } from '../game/xp.js';
 import { renderBookProgress } from '../views/books.js';
@@ -23,6 +23,7 @@ import { openModal, toast } from './chrome.js';
 import { hydrateImages } from './deck.js';
 import { openImport } from './import.js';
 import { openSheet } from './sheets.js';
+import { bindSources, sourcesSummary } from './sources.js';
 import { render } from './shell.js';
 
 // ── READING LIST ──
@@ -51,7 +52,7 @@ export function readingHtml() {
 }
 
 // ── CARD LIBRARY ──
-const LIB_FILTERS = [['all', 'All'], ['due', 'Due'], ['learning', 'Learning'], ['new', 'New'], ['mine', 'Yours'], ['suspended', 'Suspended'], ['locked', 'Locked']];
+const LIB_FILTERS = [['all', 'All'], ['due', 'Due'], ['learning', 'Learning'], ['new', 'New'], ['mine', 'Yours'], ['locked', 'Not in play'], ['suspended', 'Suspended']];
 
 function libRows() {
   const now = Date.now(), today = todayIso();
@@ -59,20 +60,24 @@ function libRows() {
   const f = S.cardFilter;
   const day = ms => { const d = new Date(ms); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; };
   const rows = [];
+  const st = sourceState();
   for (const c of allCards()) {
     const e = P.srs[c.id];
-    const locked = !e && c.kind !== 'custom' && c.kind !== 'anki' && !isUnlocked(c);
+    // Not in play: a source not switched on yet, a week not reached, or a paused deck.
+    // A card already studied keeps its memory while it is set aside.
+    const locked = !isUnlocked(c, st);
     const suspended = !!(e && e.x);
     const due = !!e && !suspended && e.st !== 0 && (isLearning(e) ? e.d <= now : day(e.d) <= today);
-    if (f === 'due' && !due) continue;
+    if (f === 'due' && (!due || locked)) continue;
     if (f === 'learning' && !(e && !suspended && isLearning(e))) continue;
-    if (f === 'new' && !(!e && !locked)) continue;
+    if (f === 'new' && (e || locked)) continue;
     if (f === 'mine' && c.kind !== 'custom' && c.kind !== 'anki') continue;
     if (f === 'suspended' && !suspended) continue;
     if (f === 'locked' && !locked) continue;
     if (f === 'all' && locked) continue;
     if (q && !(c.front + ' ' + c.back + ' ' + c.kicker).toLowerCase().includes(q)) continue;
-    const status = locked ? 'Locked' : suspended ? 'Suspended' : due && !isLearning(e) ? 'Due' : statusLabel(e, now);
+    const why = c.kind === 'anki' ? 'Paused' : c.gate === 'plan' || !(c.sources && c.sources.length) ? 'Not yet' : 'Not read';
+    const status = locked ? (e ? 'Set aside' : why) : suspended ? 'Suspended' : due && !isLearning(e) ? 'Due' : statusLabel(e, now);
     const cls = locked ? 'st-locked' : suspended ? 'st-off' : !e ? 'st-new' : due ? 'st-due' : isMature(e) ? 'st-mature' : 'st-young';
     rows.push({ c, status, cls });
   }
@@ -155,7 +160,8 @@ function openDeckSheet(top) {
 export function cardsHtml() {
   const n = libraryCounts();
   return `
-    <div class="page-lede">${n.total} cards: ${n.seen} met, ${n.mature} with a three-week memory${n.locked ? `, ${n.locked} waiting for their week` : ''}${n.own ? `, ${n.own} your own` : ''}.</div>
+    <div class="page-lede">${n.total} cards: ${n.seen} met, ${n.mature} with a three-week memory${n.locked ? `, ${n.locked} not in play yet` : ''}${n.own ? `, ${n.own} your own` : ''}.</div>
+    <div class="set-list"><button class="set-row set-link" data-go="sources"><span><b>What you’ve read</b><em>Cards only come from sources that are on: ${sourcesSummary()}</em></span>${ICON.chevron}</button></div>
     ${decksHtml()}
     <div class="sec-title">All cards</div>
     <div class="lib-top">
@@ -328,6 +334,7 @@ export function settingsHtml() {
 export function bindPages() {
   const content = document.getElementById('content');
   if (!content || !content.addEventListener) return;
+  if (S.tab === 'sources') { bindSources(content); return; }
   if (S.tab === 'cards') {
     const q = /** @type {HTMLInputElement|null} */ (document.getElementById('lib-q'));
     const list = document.getElementById('lib-list');

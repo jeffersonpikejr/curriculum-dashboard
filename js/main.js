@@ -13,8 +13,9 @@ import { refreshDeck, showCard } from './ui/deck.js';
 import { S } from './core/ui-state.js';
 import { modalState, toast } from './ui/chrome.js';
 import { maybeWelcome } from './ui/menu.js';
+import { maybeSourcesNotice } from './ui/sources.js';
 import { sheetOpen } from './ui/sheets.js';
-import { _renderedDay, applyMobileBodyClasses, render } from './ui/shell.js';
+import { _renderedDay, applyMobileBodyClasses, go, render } from './ui/shell.js';
 import { LOAD_INFO } from './core/state.js';
 
 // Re-evaluate layout classes on viewport changes (rotation, window resize).
@@ -78,7 +79,7 @@ export function boot() {
   S.view = 'deck';
   render();
   if (LOAD_INFO.corrupt) toast('Saved data could not be read. A copy was kept: see Backup and data.', true);
-  maybeWelcome();
+  if (!maybeWelcome()) maybeSourcesNotice(go);
   // Decks imported from Anki are read from the device after first paint, then dealt in.
   loadImportedDecks().then(n => { if (n) { if (S.view === 'deck') refreshDeck(); else render(); } }).catch(() => {});
   registerWorker();

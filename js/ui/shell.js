@@ -28,6 +28,7 @@ import { ICON } from './icons.js';
 import { openMenu } from './menu.js';
 import { bindPages, cardsHtml, progressHtml, readingHtml, settingsHtml } from './pages.js';
 import { closeSheet } from './sheets.js';
+import { sourcesPageHtml } from './sources.js';
 import { SFX, unlockAudio } from './feedback.js';
 
 export function isViewportNarrow() {
@@ -41,7 +42,7 @@ export function applyMobileBodyClasses() {
 /** Local day of the last render: a tab reopened on a new day re-renders (see main.js). */
 export let _renderedDay = null;
 
-const PAGE_TITLES = { 'this-week': 'This week', reading: 'Reading list', timeline: 'Timeline', log: 'Session log', cards: 'Card library', progress: 'Progress', settings: 'Settings' };
+const PAGE_TITLES = { 'this-week': 'This week', reading: 'Reading list', sources: 'What you\u2019ve read', timeline: 'Timeline', log: 'Session log', cards: 'Card library', progress: 'Progress', settings: 'Settings' };
 
 /** @param {string} tab */
 export function pageTitle(tab) {
@@ -99,6 +100,7 @@ export function pageContentHtml() {
   if (tab === 'cards') return cardsHtml();
   if (tab === 'progress') return progressHtml();
   if (tab === 'settings') return settingsHtml();
+  if (tab === 'sources') return sourcesPageHtml();
   const topic = T.find(t => 't' + t.id === tab);
   return topic ? topicStripHtml() + renderTopicPanel(topic) : '';
 }

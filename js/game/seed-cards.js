@@ -7,7 +7,9 @@
 // freely: ids are permanent keys into P.srs, so change a card's text, never
 // its id; delete a line to retire a card.
 //
-// Row: [id, topic id, unlock week ('m-Ww', month 0 = May 2026), source, question, answer]
+// Row: [id, topic id, plan week ('m-Ww', month 0 = May 2026), source, question, answer]
+// The source names what the card tests (js/game/sources.js maps it to a
+// source in "What you've read"): the card is dealt once that source is on.
 // In an answer, '\n' breaks a line and a line starting '• ' is a list item.
 
 /** @type {ReadonlyArray<readonly [string, number, string, string, string, string]>} */
@@ -51,7 +53,7 @@ export const SEED_CARDS = Object.freeze([
   ['meeting-types', 2, '3-W1', 'RAPS ch. 4', 'FDA formal meetings: what are Type A, B and C for?', '• Type A: to get a stalled program moving (clinical hold, dispute resolution)\n• Type B: milestone meetings (pre-IND, pre-NDA/BLA; end-of-phase meetings are "Type B (EOP)")\n• Type C: any other development meeting\n(PDUFA VII added Type D, for one or two narrow issues, and INTERACT, before an IND)'],
   ['coa-types', 2, '1-W4', 'FDA PRO/COA guidance', 'Name the four types of clinical outcome assessment.', '• PRO: patient-reported\n• ClinRO: clinician-reported\n• ObsRO: observer-reported\n• PerfO: performance outcome'],
   ['patisiran', 2, '2-W1', 'Alnylam patisiran FDA review', 'Patisiran: mechanism, pivotal trial, primary endpoint, first approved indication?', '• An siRNA in a lipid nanoparticle that silences TTR production in the liver\n• APOLLO (Phase 3)\n• mNIS+7 at 18 months\n• Polyneuropathy of hereditary ATTR amyloidosis in adults (FDA, 2018)'],
-  ['attr-classes', 2, '4-W3', 'ATTR-CM landscape', 'ATTR therapies: what do stabilizers and silencers each do?', '• Stabilizers (tafamidis, acoramidis) bind the TTR tetramer so it does not fall apart into amyloid-forming monomers.\n• Silencers (patisiran, vutrisiran, eplontersen) cut the liver\'s production of TTR.'],
+  ['attr-classes', 2, '4-W3', 'ATTR-CM landscape (Evaluate, Cortellis)', 'ATTR therapies: what do stabilizers and silencers each do?', '• Stabilizers (tafamidis, acoramidis) bind the TTR tetramer so it does not fall apart into amyloid-forming monomers.\n• Silencers (patisiran, vutrisiran, eplontersen) cut the liver\'s production of TTR.'],
   ['deal-terms', 2, '3-W3', 'Bogdan & Villiger', 'Name the main economic terms of a licensing deal.', '• Upfront payment\n• Milestones: development, regulatory, sales\n• Royalties on net sales, often tiered\n(also: equity, R&D funding, options, co-promotion rights)'],
   ['real-options', 2, '3-W1', 'Bogdan & Villiger', 'What does real-options valuation capture that a static rNPV does not?', 'The value of management\'s freedom to act on new information: abandon after bad data, expand or accelerate after good data.'],
 
@@ -107,15 +109,15 @@ export const SEED_CARDS = Object.freeze([
   ['premortem', 5, '4-W1', 'Thinking in Bets (Duke)', 'How do you run a pre-mortem?', 'Imagine the plan has already failed, then work backward and list the reasons why. (Gary Klein\'s technique.)'],
   ['bayes', 5, '4-W3', 'Bayes primer', 'State Bayes\' theorem.', 'P(H | E) = P(E | H) × P(H) / P(E)\nPosterior = likelihood × prior, divided by the probability of the evidence.'],
   ['loss-aversion', 5, '5-W1', 'Kahneman & Tversky', 'What is loss aversion?', 'A loss hurts more than an equal gain pleases, by roughly a factor of two. Outcomes are judged as gains and losses from a reference point, not as final wealth.'],
-  ['thucydides-trap', 5, '1-W1', 'Geopolitical strategy', 'What is the Thucydides Trap?', 'Graham Allison\'s term for the danger of war when a rising power threatens to displace a ruling one, as Athens did Sparta.'],
+  ['thucydides-trap', 5, '1-W1', 'Destined for War (Allison)', 'What is the Thucydides Trap?', 'Graham Allison\'s term for the danger of war when a rising power threatens to displace a ruling one, as Athens did Sparta.'],
 
   // ── #8 Food ──
   ['sfah', 8, '0-W1', 'Salt, Fat, Acid, Heat', 'What does each of Nosrat\'s four elements do?', '• Salt enhances flavor\n• Fat carries flavor and makes texture\n• Acid balances and brightens\n• Heat determines texture'],
   ['mother-sauces', 8, '1-W1', 'The Food Lab · French technique', 'Name the five mother sauces.', 'Béchamel, velouté, espagnole, hollandaise, tomato.'],
-  ['brunoise', 8, '0-W1', 'Knife skills', 'Brunoise and julienne: what are they?', 'Brunoise: a fine dice of about 3 mm (1/8 inch). Julienne: thin matchsticks about 3 mm wide and 5 cm long.'],
+  ['brunoise', 8, '0-W1', 'The Food Lab · knife skills', 'Brunoise and julienne: what are they?', 'Brunoise: a fine dice of about 3 mm (1/8 inch). Julienne: thin matchsticks about 3 mm wide and 5 cm long.'],
   ['maillard', 8, '0-W1', 'The Food Lab', 'What is the Maillard reaction?', 'Browning from amino acids reacting with reducing sugars under heat, taking off around 150 °C (300 °F). It needs a dry surface, which is why wet food steams instead of browning.'],
   ['roux', 8, '1-W1', 'The Food Lab · French technique', 'What is a roux, and which mother sauces start with one?', 'Flour cooked in fat, roughly equal parts by weight. Béchamel, velouté and espagnole are built on it. (Escoffier\'s classical tomato sauce was roux-thickened too; modern versions reduce instead. Hollandaise is an emulsion.)'],
-  ['mise', 8, '0-W1', 'Knife skills', 'What is mise en place?', '"Putting in place": every ingredient measured, cut and within reach before the cooking starts.'],
+  ['mise', 8, '0-W1', 'The Food Lab · knife skills', 'What is mise en place?', '"Putting in place": every ingredient measured, cut and within reach before the cooking starts.'],
 
   // ── #10 Non-fiction ──
   ['zinsser-clutter', 10, '6-W1', 'On Writing Well (Zinsser)', 'What does Zinsser call the disease of American writing?', 'Clutter. The cure is to strip every sentence to its cleanest components.'],

@@ -132,15 +132,18 @@ test('FSRS adapter: deterministic, keeps the suspended flag, and a higher target
 
 const firstRecall = h => h.json("buildQueue().find(q => q.type === 'recall').id");
 
-test('library: generated + concept cards, unlocked by curriculum week', () => {
+test('library: plan cards unlock by curriculum week; source cards only once you have read the source', () => {
   const may = load({ now: MAY, state: defaults() });
   const nov = load({ now: NOV, state: defaults() });
-  const n = h => h.run('allCards().filter(isUnlocked).length');
-  assert.ok(n(may) > 20 && n(may) < n(nov), `${n(may)} then ${n(nov)}`);
+  const plan = h => h.run("allCards().filter(c => c.gate === 'plan' && isUnlocked(c)).length");
+  assert.ok(plan(may) > 10 && plan(may) < plan(nov), `${plan(may)} then ${plan(nov)}`);
   assert.equal(may.run('allCards().length'), nov.run('allCards().length'));
-  assert.equal(may.run("isUnlocked(cardById('c:two-process'))"), false, 'Why We Sleep is a November book');
-  assert.equal(nov.run("isUnlocked(cardById('c:two-process'))"), true);
   assert.equal(nov.run('new Set(allCards().map(c => c.id)).size'), nov.run('allCards().length'));
+  // Why We Sleep is on the plan for November, but nothing says it has been read: the calendar alone no longer deals it.
+  assert.equal(nov.run("isUnlocked(cardById('c:two-process'))"), false);
+  nov.run("setSource('r:why-we-sleep', true)");
+  assert.equal(nov.run("isUnlocked(cardById('c:two-process'))"), true);
+  assert.equal(may.run("setSource('r:why-we-sleep', true); isUnlocked(cardById('c:two-process'))"), true, 'switched on early, it is dealt early');
 });
 
 test('queue: a first day deals the new-card allowance plus today\'s challenges, mixed in', () => {

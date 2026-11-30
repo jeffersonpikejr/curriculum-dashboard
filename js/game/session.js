@@ -7,9 +7,11 @@
 import { BOOK_PROGRESS, CURRENT_MONTH_IDX, CURRENT_WEEK_OF_MONTH, MF, MY, SYNTOPIC_CLUSTERS, T } from '../data.js';
 import { localDayKey, todayIso } from '../core/dates.js';
 import { deckPaused, importedCards, importedDecks } from '../core/decks.js';
+import { getCurrentPage, isBookComplete, isBookInPlan, isDeliverableDone } from '../core/engine.js';
 import { P, savePersistent, snapshotBefore } from '../core/state.js';
 import { acceptCard, cardStopPage, completeCard, deferCard, getHomework, getTodayCards, undoCardAction } from '../core/homework.js';
 import { generateCards, newCardRank } from './recall.js';
+import { PLAN_SOURCE, buildSources, chaptersIn, chaptersReached, matchSources } from './sources.js';
 import { SEED_CARDS } from './seed-cards.js';
 import { AGAIN, LEARN_AHEAD_MS, intervalLabel, isLearning, isMature, isReview, rate } from './srs.js';
 import { XP, addDays, awardXp, comboMultiplier, dayStats, grantBadges, levelInfo, pruneDays, readingXp, reviewXp, streakStatus } from './xp.js';
@@ -30,11 +32,17 @@ let _builtin = null;
 export function builtinCards() {
   if (_builtin) return _builtin;
   const generated = generateCards({ T, BOOK_PROGRESS, SYNTOPIC_CLUSTERS, MF, MY });
+  const reg = sourceRegistry();
   /** @type {RecallCard[]} */
-  const concepts = SEED_CARDS.map(([id, topic, at, src, q, a]) => ({
-    id: 'c:' + id, kind: 'concept', topic, kicker: `${topicShort(topic)} · Concept`,
-    front: q, back: a, note: src, at: wkToIdx(at), weight: 3,
-  }));
+  const concepts = SEED_CARDS.map(([id, topic, at, src, q, a]) => {
+    const sources = matchSources(src, reg);
+    // The kicker names what the card tests, so it is visible before you turn it.
+    return {
+      id: 'c:' + id, kind: /** @type {const} */ ('concept'), topic, kicker: `${topicShort(topic)} · ${src}`,
+      front: q, back: a, at: wkToIdx(at), weight: 3,
+      gate: /** @type {const} */ ('source'), sources, chapters: chaptersIn(src, sources, reg),
+    };
+  });
   _builtin = [...concepts, ...generated];
   return _builtin;
 }
@@ -49,12 +57,153 @@ export function customCardList() {
 
 /** Every card: your own, the built-in ones, and decks imported from Anki (paused decks included). */
 export function allCards() { return [...customCardList(), ...builtinCards(), ...importedCards()]; }
-/** @param {RecallCard} c true when the card belongs to an imported deck that is paused */
-export function isPaused(c) { return c.kind === 'anki' && deckPaused(c.deck || ''); }
 /** @param {string} id */
 export function cardById(id) { return allCards().find(c => c.id === id) || null; }
-/** @param {RecallCard} c */
-export function isUnlocked(c) { return c.at <= curriculumWeekIdx(); }
+
+// ── WHAT YOU'VE READ ──
+// A built-in card is dealt only when what it tests is switched on (see
+// js/game/sources.js). P.game.sources holds your explicit choices: a source
+// id, or 'id#chapter' for Friedman and RAPS chapters, mapped to true or
+// false. Without a choice a source is on if the save shows you started it:
+// pages logged (or the book finished), a deliverable done for a week that
+// uses it, or a ✓ on the reading list. Chapters follow your page count.
+
+/** @type {ReturnType<typeof buildSources>|null} */
+let _sources = null;
+export function sourceRegistry() {
+  if (!_sources) _sources = buildSources({ T, BOOK_PROGRESS });
+  return _sources;
+}
+
+/**
+ * @typedef {{ on: boolean, auto: boolean, why: string, explicit: boolean|null, chapters: Map<number, boolean>|null }} SourceState
+ * @returns {Map<string, SourceState>}
+ */
+export function sourceState() {
+  const sel = (P.game && P.game.sources) || {};
+  /** @type {Map<string, SourceState>} */
+  const st = new Map();
+  for (const s of sourceRegistry().list) {
+    const page = s.book ? getCurrentPage(s.book) : 0;
+    const done = s.book ? isBookComplete(s.book) : false;
+    let why = done ? 'finished' : page > 0 ? 'pages' : s.checked ? 'listed' : '';
+    if (!why && s.dels.some(([t, l, w]) => isDeliverableDone(t, l, w))) why = 'deliverable';
+    const explicit = typeof sel[s.id] === 'boolean' ? sel[s.id] : null;
+    /** @type {Map<number, boolean>|null} */
+    let chapters = null;
+    if (s.chapters) {
+      const reached = chaptersReached(s, page, done);
+      chapters = new Map();
+      for (const c of s.chapters) {
+        const e = sel[s.id + '#' + c.ch];
+        chapters.set(c.ch, typeof e === 'boolean' ? e : !!reached.get(c.ch));
+      }
+    }
+    st.set(s.id, { on: explicit === null ? !!why : explicit, auto: !!why, why, explicit, chapters });
+  }
+  const plan = typeof sel[PLAN_SOURCE] === 'boolean' ? sel[PLAN_SOURCE] : null;
+  st.set(PLAN_SOURCE, { on: plan !== false, auto: true, why: 'plan', explicit: plan, chapters: null });
+  return st;
+}
+
+/** @param {RecallCard} c @param {Map<string, SourceState>} st */
+function sourcesOn(c, st) {
+  return (c.sources || []).every(id => {
+    const x = st.get(id);
+    if (!x || !x.on) return false;
+    const need = c.chapters && c.chapters[id];
+    return !need || !x.chapters || need.every(n => x.chapters.get(n) === true);
+  });
+}
+
+/**
+ * Whether a card can be dealt: your own always; an imported one unless its
+ * deck is paused; a built-in one per its gate (see recall.js).
+ * @param {RecallCard} c @param {Map<string, SourceState>} [st] pass one in loops
+ */
+export function isUnlocked(c, st) {
+  if (c.kind === 'custom') return true;
+  if (c.kind === 'anki') return !deckPaused(c.deck || '');
+  const s = st instanceof Map ? st : sourceState(); // also safe as an Array.filter callback
+  const weekOk = c.at <= curriculumWeekIdx();
+  if (c.gate === 'plan') return weekOk && !!(s.get(PLAN_SOURCE) || { on: true }).on;
+  if (c.gate === 'prompt') {
+    if (c.del && isDeliverableDone(c.del[0], c.del[1], c.del[2])) return true;
+    if (!weekOk || !c.sources || !c.sources.length) return false;
+  } else if (!c.sources || !c.sources.length) return weekOk;
+  return sourcesOn(c, s);
+}
+
+/** Whether "Not read yet" makes sense on this card: it tests a source, and was not unlocked by a finished deliverable. */
+export function canMarkUnread(c) {
+  if (!c || !c.sources || !c.sources.length || (c.gate !== 'source' && c.gate !== 'prompt')) return false;
+  return !(c.gate === 'prompt' && c.del && isDeliverableDone(c.del[0], c.del[1], c.del[2]));
+}
+
+/** 'r:range-…' -> "Range: Why Generalists Triumph"; 'r:…#8' -> "Fundamentals of Clinical Trials, ch. 8". */
+export function sourceLabel(key) {
+  if (key === PLAN_SOURCE) return 'Cards about the plan';
+  const [id, ch] = String(key).split('#');
+  const s = sourceRegistry().byId.get(id);
+  const title = s ? s.title : id;
+  return ch ? `${title}, ch. ${ch}` : title;
+}
+
+/** How many built-in cards each source (and the plan switch) gates. */
+export function sourceCardCounts() {
+  /** @type {Map<string, number>} */
+  const n = new Map();
+  for (const c of builtinCards()) {
+    const keys = c.gate === 'plan' ? [PLAN_SOURCE] : (c.sources || []);
+    for (const k of keys) n.set(k, (n.get(k) || 0) + 1);
+  }
+  return n;
+}
+
+const availableCount = st => builtinCards().filter(c => isUnlocked(c, st)).length;
+
+/**
+ * Switch a source (or 'id#chapter') on or off. Turning a chapter on turns its
+ * book on too. Returns how many built-in cards came into or left play.
+ * @param {string} key @param {boolean} on @param {{ undoable?: boolean, cardId?: string }} [o]
+ */
+export function setSource(key, on, o) {
+  const before = availableCount(sourceState());
+  if (o && o.undoable) takeUndo('sources', { id: o.cardId || null });
+  const g = P.game;
+  if (!g.sources || typeof g.sources !== 'object') g.sources = {};
+  g.sources[key] = !!on;
+  const [id, ch] = String(key).split('#');
+  if (ch && on && !(sourceState().get(id) || { on: false }).on) g.sources[id] = true;
+  savePersistent();
+  const after = availableCount(sourceState());
+  return { key, on: !!on, change: after - before, label: sourceLabel(key) };
+}
+
+/**
+ * "Not read yet" on a card: switch off the one source (or chapter) that put it
+ * in play. With more than one candidate, returns `choose` for the UI to ask.
+ * @param {string} id
+ */
+export function markUnread(id) {
+  const c = cardById(id);
+  if (!c || !canMarkUnread(c)) return { ok: false };
+  const st = sourceState();
+  const keys = [];
+  for (const sid of c.sources || []) {
+    const x = st.get(sid);
+    if (!x || !x.on) continue;
+    const need = c.chapters && c.chapters[sid];
+    if (need && x.chapters) need.forEach(n => { if (x.chapters && x.chapters.get(n)) keys.push(sid + '#' + n); });
+    else keys.push(sid);
+  }
+  if (keys.length !== 1) return { ok: false, choose: c.sources || [] };
+  const r = setSource(keys[0], false, { undoable: true, cardId: id });
+  const book = keys[0].includes('#') ? null : (sourceRegistry().byId.get(keys[0]) || { book: null }).book;
+  // A book you have not started that is still on the reading plan keeps coming up as a reading challenge.
+  const shelvable = !!book && isBookInPlan(book) && !isBookComplete(book) && getCurrentPage(book) === 0 ? book : null;
+  return { ok: true, key: keys[0], label: r.label, hidden: -r.change, shelvable };
+}
 /** Place in the new-card order: an imported deck keeps its own order, the rest is a weighted shuffle. */
 const newRank = c => (typeof c.rank === 'number' ? c.rank : newCardRank(c));
 
@@ -65,7 +214,7 @@ export const RUN = { combo: 0, best: 0, n: 0, ok: 0, xp: 0, startedAt: 0, sinceQ
 export const QUEST_EVERY = 3;
 
 /** One-deep undo: the game state and the card memory as they were before the last action. */
-/** @type {null | { kind: 'review'|'quest'|'add', id?: string, ids?: string[], prev?: any, game: string, run: string }} */
+/** @type {null | { kind: 'review'|'quest'|'add'|'sources', id?: string|null, ids?: string[], prev?: any, game: string, run: string }} */
 let _gameUndo = null;
 function takeUndo(kind, extra) {
   _gameUndo = { kind, ...extra, game: JSON.stringify(P.game), run: JSON.stringify(RUN) };
@@ -115,6 +264,7 @@ export function buildQueue(now, pinId) {
   const today = todayIso();
   const srs = P.srs;
   const aheadSet = new Set(RUN.ahead);
+  const st = sourceState();
   /** @type {QueueItem[]} */ const learnDue = [];
   /** @type {QueueItem[]} */ const learnSoon = [];
   /** @type {QueueItem[]} */ const reviews = [];
@@ -123,10 +273,12 @@ export function buildQueue(now, pinId) {
   /** @type {QueueItem[]} */ const pulled = [];
   for (const card of allCards()) {
     const e = srs[card.id];
-    if ((e && e.x) || isPaused(card)) continue;
+    // A card whose source is switched off (or whose deck is paused) is set
+    // aside, new or studied; its memory is kept for when it comes back.
+    if ((e && e.x) || !isUnlocked(card, st)) continue;
     if (!e) {
       if (card.kind === 'custom') freshOwn.push(card);
-      else if (isUnlocked(card)) fresh.push(card);
+      else fresh.push(card);
       continue;
     }
     if (isLearning(e)) {
@@ -186,13 +338,14 @@ export function comingUp(now) {
   const t = typeof now === 'number' ? now : Date.now();
   const tomorrow = addDays(todayIso(), 1);
   let nextLearn = 0, dueTomorrow = 0, later = 0;
-  const known = new Set(allCards().filter(c => !isPaused(c)).map(c => c.id));
+  const st = sourceState();
+  const known = new Set(allCards().filter(c => isUnlocked(c, st)).map(c => c.id));
   for (const [id, e] of Object.entries(P.srs)) {
     if (e.x || !known.has(id)) continue;
     if (isLearning(e) && e.d > t) nextLearn = nextLearn ? Math.min(nextLearn, e.d) : e.d;
     else if (isReview(e)) { if (localDayKey(e.d) === tomorrow) dueTomorrow++; else if (localDayKey(e.d) > tomorrow) later++; }
   }
-  const unlockedNew = allCards().filter(c => !P.srs[c.id] && !isPaused(c) && (c.kind === 'custom' || isUnlocked(c))).length;
+  const unlockedNew = allCards().filter(c => !P.srs[c.id] && known.has(c.id)).length;
   buildQueue(t);
   return { nextLearn, nextLearnIn: nextLearn ? intervalLabel(nextLearn - t) : '', dueTomorrow, later, unlockedNew, backlog: QUEUE_INFO.backlog };
 }
@@ -341,7 +494,8 @@ export function addBonusReviews(n) {
 /** Pull the next `n` reviews forward into today (FSRS accounts for the early review). */
 export function reviewAhead(n) {
   const today = todayIso();
-  const known = new Map(allCards().filter(c => !isPaused(c)).map(c => [c.id, c]));
+  const st = sourceState();
+  const known = new Map(allCards().filter(c => isUnlocked(c, st)).map(c => [c.id, c]));
   const upcoming = Object.entries(P.srs)
     .filter(([id, e]) => known.has(id) && !e.x && isReview(e) && localDayKey(e.d) > today)
     .sort((a, b) => a[1].d - b[1].d).slice(0, Math.max(0, n)).map(([id]) => id);
@@ -430,10 +584,11 @@ export function hudState() {
 /** Per topic: cards unlocked so far, how many you have met, how many have a 3-week memory. */
 export function topicMastery() {
   const rows = T.map(t => ({ id: t.id, short: t.short || t.title, title: t.title, total: 0, seen: 0, mature: 0, pct: 0 }));
+  const st = sourceState();
   const byId = new Map(rows.map(r => [r.id, r]));
   for (const c of allCards()) {
     const row = byId.get(c.topic);
-    if (!row || !(c.kind === 'custom' || isUnlocked(c))) continue;
+    if (!row || !isUnlocked(c, st)) continue;
     const e = P.srs[c.id];
     if (e && e.x) continue;
     row.total++;
@@ -448,7 +603,8 @@ export function topicMastery() {
 export function reviewForecast(days) {
   const today = todayIso();
   const out = Array.from({ length: days }, (_, i) => ({ day: addDays(today, i), n: 0 }));
-  const known = new Set(allCards().filter(c => !isPaused(c)).map(c => c.id));
+  const st = sourceState();
+  const known = new Set(allCards().filter(c => isUnlocked(c, st)).map(c => c.id));
   for (const [id, e] of Object.entries(P.srs)) {
     if (e.x || !known.has(id) || e.st === 0) continue;
     const k = localDayKey(e.d);
@@ -471,11 +627,12 @@ export function retentionRate(days) {
 
 export function libraryCounts() {
   const cards = allCards();
+  const st = sourceState();
   let seen = 0, mature = 0, learning = 0, suspended = 0, locked = 0;
   for (const c of cards) {
     const e = P.srs[c.id];
     if (e && e.x) { suspended++; continue; }
-    if (!e) { if (c.kind !== 'custom' && c.kind !== 'anki' && !isUnlocked(c)) locked++; continue; }
+    if (!e) { if (!isUnlocked(c, st)) locked++; continue; }
     seen++;
     if (isMature(e)) mature++;
     else if (isLearning(e)) learning++;

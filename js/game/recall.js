@@ -1,4 +1,5 @@
 // @ts-check
+import { bareTitle, buildSources, chaptersIn, matchSources, readingId, slug } from './sources.js';
 // ── RECALL CARDS, GENERATED FROM THE CURRICULUM ──
 // Pure: takes the data.js objects, returns card objects. Every answer is text
 // that already exists in data.js (a reading's author, a sub-topic's focus, a
@@ -10,8 +11,13 @@
 // P.srs survives reordering and rewording. Renaming a reading's title makes a
 // new card; the old card's memory is simply left unused.
 //
-// `at` is the curriculum week index (monthIdx*4 + week, May 2026 W1 = 1) from
-// which a card may be introduced: nothing asks about a block before its week.
+// Each card also carries what it tests (js/game/sources.js): `sources`, the
+// books, guidances or papers it needs switched on in "What you've read", and
+// for Friedman and RAPS the `chapters` it needs. `gate` says how a card is
+// unlocked: 'source' once its sources are on, 'plan' (cards about the
+// curriculum itself) once its week has come, 'prompt' (free recall of a
+// block) once the block's deliverable is done, or its week has passed with
+// its sources on. `at` is that week (monthIdx*4 + week, May 2026 W1 = 1).
 
 /**
  * @typedef {'author'|'canon'|'track'|'tracks'|'practice'|'rule'|'chapter'|'chapters'|'prompt'|'cluster'|'concept'|'custom'|'anki'} CardKind
@@ -26,6 +32,10 @@
  *   at: number,          // unlock week index
  *   weight: number,      // share of the new-card mix (higher = sooner)
  *   self?: boolean,      // self-graded free recall (no single right answer)
+ *   gate?: 'source'|'plan'|'prompt', // how the card unlocks (see above)
+ *   sources?: string[],  // source ids it tests; all must be on
+ *   chapters?: Record<string, number[]>|null, // chapters of a chaptered source it needs
+ *   del?: [number, string, string], // prompt: the block's deliverable (topic, track, week)
  *   frontHtml?: string, backHtml?: string, // an imported card: sanitized HTML faces (front/back hold the plain text)
  *   whole?: boolean,     // imported: the back is the complete answer side (cloze), so the question is not repeated above it
  *   rank?: number,       // imported: fixed place in the new-card order (-1..0), instead of the weighted shuffle
@@ -33,22 +43,11 @@
  * }} RecallCard
  */
 
-/** @param {string} s */
-export function slug(s) {
-  return String(s || '').toLowerCase().normalize('NFKD').replace(/[̀-ͯ]/g, '')
-    .replace(/&/g, ' and ').replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 48);
-}
-
 /** 'm-Ww' -> m*4+w, or null. Same convention as weekIdx() in the engine. */
 function wkIdx(wk) {
   if (!wk || typeof wk !== 'string') return null;
   const [m, w] = wk.split('-W').map(Number);
   return (isNaN(m) || isNaN(w)) ? null : m * 4 + w;
-}
-
-/** Title without trailing qualifiers: "Story (McKee) Part 1" stays, "(selected)" goes. */
-function bareTitle(t) {
-  return String(t || '').replace(/\s*\((selected[^)]*|selective|cardio chapters|\d+(st|nd|rd|th) ed\.)\)/gi, '').trim();
 }
 
 // Readings whose "author" is an organisation or a placeholder: no "who wrote" card.
@@ -62,6 +61,8 @@ const NO_SOURCE = /^(—|all prior|none\b|synthesize|as encountered|ongoing|own 
  */
 export function generateCards(data) {
   const { T, BOOK_PROGRESS, SYNTOPIC_CLUSTERS, MF, MY } = data;
+  const reg = buildSources({ T, BOOK_PROGRESS });
+  const PLAN = { gate: /** @type {'plan'} */ ('plan'), sources: [] }; // unlocked by the week and the plan switch
   /** @type {RecallCard[]} */
   const cards = [];
   const seen = new Set();
@@ -82,22 +83,22 @@ export function generateCards(data) {
 
     // Topic level: how you practice it, the rule you set for it, its tracks, its reading list.
     if (t.practice) add({
-      id: `practice:${t.id}`, kind: 'practice', topic: t.id, kicker: `${name} · Practice`,
+      id: `practice:${t.id}`, kind: 'practice', topic: t.id, ...PLAN, kicker: `${name} · Practice`,
       front: `How do you practice ${t.title}, not just read about it?`,
       back: t.practice, note: t.burn ? `${t.burn} · ${t.tf}` : t.tf, at: topicAt, weight: 2,
     });
     if (t.notes) add({
-      id: `rule:${t.id}`, kind: 'rule', topic: t.id, kicker: `${name} · Operating rule`,
+      id: `rule:${t.id}`, kind: 'rule', topic: t.id, ...PLAN, kicker: `${name} · Operating rule`,
       front: `What rule did you set for ${t.title}?`,
       back: t.notes, note: t.scope, at: topicAt, weight: 1.5,
     });
     if (subs.length > 1) add({
-      id: `tracks:${t.id}`, kind: 'tracks', topic: t.id, kicker: `${name} · Map`,
+      id: `tracks:${t.id}`, kind: 'tracks', topic: t.id, ...PLAN, kicker: `${name} · Map`,
       front: `Name the ${subs.length} tracks of ${t.title}.`,
       back: list(subs.map(s => s.n)), note: t.scope, at: topicAt, weight: 1.5,
     });
     if (readings.length > 1) add({
-      id: `canon:${t.id}`, kind: 'canon', topic: t.id, kicker: `${name} · Reading list`,
+      id: `canon:${t.id}`, kind: 'canon', topic: t.id, ...PLAN, kicker: `${name} · Reading list`,
       front: `Name the core readings for ${t.title}.`,
       hint: `${readings.length} sources`,
       back: list(readings.map(r => `${bareTitle(r.t)}, ${r.a}`)), at: topicAt, weight: 1.5,
@@ -111,7 +112,7 @@ export function generateCards(data) {
         ? (s.mo.length === 1 ? `${MF[s.mo[0]]} ${MY[s.mo[0]]}` : `${MF[s.mo[0]]} ${MY[s.mo[0]]} to ${MF[s.mo[s.mo.length - 1]]} ${MY[s.mo[s.mo.length - 1]]}`)
         : '';
       add({
-        id: `track:${t.id}-${s.l}`, kind: 'track', topic: t.id, kicker: `${name} · Track ${s.l}`,
+        id: `track:${t.id}-${s.l}`, kind: 'track', topic: t.id, ...PLAN, kicker: `${name} · Track ${s.l}`,
         front: `${s.n}: what does this track cover?`,
         back: s.f, note: months, at: first.length ? Math.min(...first) : topicAt, weight: 1.5,
       });
@@ -125,8 +126,10 @@ export function generateCards(data) {
         const hasSource = !!res && !NO_SOURCE.test(res);
         // An open-ended maintenance block with no source has nothing to recall.
         if (!hasSource && /^(ongoing|rotating|sustained)\b/i.test(w.focus)) continue;
+        const srcIds = matchSources(res, reg);
         add({
           id: `prompt:${t.id}-${s.l}-${w.wk}`, kind: 'prompt', topic: t.id, self: true,
+          gate: 'prompt', sources: srcIds, chapters: chaptersIn(res, srcIds, reg), del: [t.id, s.l, w.wk],
           kicker: `${name} · Free recall · ${w.w}`,
           front: w.focus,
           hint: hasSource ? `From ${res}. Say three ideas worth keeping, out loud.` : 'What was the point of this block, and what did you produce?',
@@ -145,12 +148,12 @@ export function generateCards(data) {
       // No card when the title is generic ("Essays") or gives the answer away ("Plutarch's Lives").
       const surname = String(r.a).replace(/\s*\(.*$/, '').split(/[\s,&]+/).filter(Boolean).pop() || '';
       if (/^(selected\s+)?essays$/i.test(title) || (surname.length > 2 && title.toLowerCase().includes(surname.toLowerCase()))) continue;
-      const key = slug(title.replace(/^the\s+/i, '').replace(/\s*\(.*$/, ''));
+      const key = readingId(r).slice(2);
       const book = r.progressKey && BOOK_PROGRESS[r.progressKey];
       const at = book ? (wkIdx(book.startWeek) || topicAt) : topicAt;
       const kind = String(r.type || 'Reading');
       add({
-        id: `author:${key}`, kind: 'author', topic: t.id, kicker: `${name} · ${kind.charAt(0) + kind.slice(1).toLowerCase()}`,
+        id: `author:${key}`, kind: 'author', topic: t.id, gate: 'source', sources: [readingId(r)], kicker: `${name} · ${kind.charAt(0) + kind.slice(1).toLowerCase()}`,
         front: `Who wrote *${title}*?`,
         back: r.a, note: r.when ? `On the plan: ${String(r.when).replace(/\s*✓/g, '')}` : '', at, weight: 2,
       });
@@ -162,16 +165,19 @@ export function generateCards(data) {
     const chapters = Array.isArray(b.priorityChapters) ? b.priorityChapters : [];
     if (!chapters.length) continue;
     const at = wkIdx(b.startWeek) || 1;
+    const src = reg.byBook.get(key);
+    const bookSrc = src ? [src.id] : [];
     const short = String(b.title).replace(/\s*\(.*$/, '').replace(/^Fundamentals of Clinical Trials$/, 'Friedman, Fundamentals of Clinical Trials');
     const topicName = (T.find(t => t.id === b.topic) || {}).short || 'Reading';
     add({
-      id: `chapters:${key}`, kind: 'chapters', topic: b.topic, kicker: `${topicName} · Priority cut`,
+      id: `chapters:${key}`, kind: 'chapters', topic: b.topic, gate: 'source', sources: bookSrc, kicker: `${topicName} · Priority cut`,
       front: `${short}: which chapters are on your priority list?`,
       hint: `${chapters.length} of them`,
       back: list(chapters.map(c => `Ch. ${c.ch}: ${c.name}`)), note: b.note || '', at, weight: 2,
     });
     for (const c of chapters) add({
-      id: `chapter:${key}-${c.ch}`, kind: 'chapter', topic: b.topic, kicker: `${topicName} · Chapter`,
+      id: `chapter:${key}-${c.ch}`, kind: 'chapter', topic: b.topic, gate: 'source', sources: bookSrc,
+      chapters: bookSrc.length ? { [bookSrc[0]]: [c.ch] } : null, kicker: `${topicName} · Chapter`,
       front: `${short}: what is chapter ${c.ch}?`,
       back: c.name, note: `pp. ${c.pages}`, at, weight: 2,
     });
@@ -188,7 +194,7 @@ export function generateCards(data) {
   for (const [tid, clusters] of Object.entries(SYNTOPIC_CLUSTERS)) {
     const topicName = (T.find(t => t.id === +tid) || {}).short || 'Cluster';
     for (const c of clusters) add({
-      id: `cluster:${tid}-${slug(c.title)}`, kind: 'cluster', topic: +tid, kicker: `${topicName} · Syntopic cluster`,
+      id: `cluster:${tid}-${slug(c.title)}`, kind: 'cluster', topic: +tid, ...PLAN, kicker: `${topicName} · Syntopic cluster`,
       front: `${c.title}: which sources do you read against each other?`,
       hint: `${c.items.length} sources`,
       back: list(c.items.map(i => String(i.title).replace(/\s*—\s*current:.*$/, ''))), note: c.desc, at: monthStart(c.span), weight: 1.5,

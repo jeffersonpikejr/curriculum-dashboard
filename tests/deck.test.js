@@ -76,7 +76,8 @@ test('card library: filters and search narrow the list; text is escaped', () => 
   assert.ok(all.includes('&lt;img src=x onerror=alert(1)&gt;') && !all.includes('<img src=x'));
   const rows = html => (html.match(/class="lib-row"/g) || []).length;
   const total = rows(all);
-  assert.ok(total > 250);
+  assert.equal(total, h.run('libraryCounts().total - libraryCounts().locked'), 'All lists every card in play; the rest wait under Not in play');
+  assert.ok(total > 60);
   h.run("S.cardFilter = 'mine'");
   assert.equal(rows(h.run('cardsHtml()')), 1);
   h.run("S.cardFilter = 'locked'");

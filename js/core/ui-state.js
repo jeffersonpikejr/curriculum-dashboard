@@ -8,8 +8,8 @@ import { T } from '../data.js';
 //
 // view 'deck' is the landing screen and always what a fresh load shows; `tab`
 // is the page behind the menu that was open last ('this-week', 'reading',
-// 'timeline', 'log', 'cards', 'progress', 'settings' or a topic 't<id>').
-export const PAGES = ['this-week', 'reading', 'timeline', 'log', 'cards', 'progress', 'settings'];
+// 'sources', 'timeline', 'log', 'cards', 'progress', 'settings' or a topic 't<id>').
+export const PAGES = ['this-week', 'reading', 'sources', 'timeline', 'log', 'cards', 'progress', 'settings'];
 
 export let S = {
   view: 'deck',
@@ -23,6 +23,7 @@ export let S = {
   sections: { books: false, streak: false, clusters: false }, // This Week <details> open state
   sound: true, haptics: true,
   intro: false, // the how-it-works sheet has been seen on this device
+  sourcesSeen: false, // the "cards now follow what you've read" note has been seen
   cardFilter: 'all', cardQuery: '',
 };
 
@@ -46,11 +47,12 @@ export function loadUiState() {
     if (typeof u.sound === 'boolean') S.sound = u.sound;
     if (typeof u.haptics === 'boolean') S.haptics = u.haptics;
     if (u.intro === true) S.intro = true;
+    if (u.sourcesSeen === true) S.sourcesSeen = true;
   } catch (_) { S.tab = 'this-week'; }
 }
 export function saveUiState() {
   try {
-    localStorage.setItem(UI_KEY, JSON.stringify({ tab: S.tab, zoom: S.zoom, detail: S.detail, sections: S.sections, sound: S.sound, haptics: S.haptics, intro: S.intro }));
+    localStorage.setItem(UI_KEY, JSON.stringify({ tab: S.tab, zoom: S.zoom, detail: S.detail, sections: S.sections, sound: S.sound, haptics: S.haptics, intro: S.intro, sourcesSeen: S.sourcesSeen }));
   } catch (_) {}
 }
 loadUiState();

@@ -16,13 +16,16 @@
  *   badges: Record<string, number>, accepted: Record<string, string>,
  *   paid: Record<string, number>, bonusNew?: Record<string, number>,
  *   reviewsPerDay: number, bonusRev?: Record<string, number>,
- *   decksOff: Record<string, number>, deckTopic: Record<string, number>
+ *   decksOff: Record<string, number>, deckTopic: Record<string, number>,
+ *   sources: Record<string, boolean>
  * }} GameState
  *   accepted: homework card id -> the local day it was accepted.
  *   paid: deliverable key -> 1 once its XP has been paid (so un-ticking and
  *   re-ticking never pays twice). bonusNew / bonusRev: {day: extra new cards /
  *   reviews asked for}. reviewsPerDay: cap on due reviews dealt in a day.
  *   decksOff: imported decks that are paused. deckTopic: imported deck -> topic id.
+ *   sources: your choices in "What you've read" (js/game/sources.js): a source id,
+ *   or 'id#chapter', -> true (read, test me) or false (not yet). Absent = automatic.
  */
 
 /** The reward table. One place, so the migration and the live game agree. */
@@ -60,7 +63,7 @@ export function defaultGame() {
     xp: 0, retroXp: 0, goal: 100, newPerDay: 8, retention: 0.9,
     days: {}, streak: { count: 0, best: 0, lastDay: null, freezes: 0, frozen: [] },
     bestCombo: 0, reviews: 0, badges: {}, accepted: {}, paid: {},
-    reviewsPerDay: 50, decksOff: {}, deckTopic: {},
+    reviewsPerDay: 50, decksOff: {}, deckTopic: {}, sources: {},
   };
 }
 
